@@ -180,6 +180,47 @@ func TestImageUploadAndPost(t *testing.T) {
 	}
 }
 
+func TestImageEditByPostNumber(t *testing.T) {
+	other := "\n\n" + entryBlock("130000000000", "別のメモ")
+	setup := func(t *testing.T) (*imageTransport, []string) {
+		t.Helper()
+		api := setupImageCLI(t)
+		api.post = dailyPost(entryBlock(entryID, "元の本文")+other, "手動")
+		api.post["category"], api.post["revision_number"] = "日報/ラクガキ帳/2024/02/29", 9
+		return api, []string{"edit", "-p729", "--expected-revision=9", "-t", entryID, "--image", filepath.Join(api.dir, "a.png")}
+	}
+	t.Run("append to past post", func(t *testing.T) {
+		api, args := setup(t)
+		invoke(t, 0, args...)
+		api.wantRequests(t, getRequest, "policy a.png", "upload a.png", getRequest, updateRequest)
+		body := entryBlock(entryID, "元の本文\n\n![画像1](https://images.esa.io/uploads/a.png)") + other
+		want := map[string]any{"body_md": body, "message": "エントリ修正"}
+		if !reflect.DeepEqual(api.lastWrite, want) || !reflect.DeepEqual(api.post["tags"], []string{"手動"}) {
+			t.Fatalf("patch=%v, post=%v", api.lastWrite, api.post)
+		}
+	})
+	for _, tc := range []struct {
+		field string
+		value any
+	}{
+		{"revision_number", 10},
+		{"category", "別の帳面/2024/02/29"},
+	} {
+		t.Run("before upload/"+tc.field, func(t *testing.T) {
+			api, args := setup(t)
+			api.post[tc.field] = tc.value
+			invoke(t, 1, args...)
+			api.wantRequests(t, getRequest)
+		})
+		t.Run("during upload/"+tc.field, func(t *testing.T) {
+			api, args := setup(t)
+			api.afterUpload = func() { api.post[tc.field] = tc.value }
+			invoke(t, 1, args...)
+			api.wantRequests(t, getRequest, "policy a.png", "upload a.png", getRequest)
+		})
+	}
+}
+
 func TestImageWithTextFile(t *testing.T) {
 	api := setupImageCLI(t)
 	name := "a,b(1).png"

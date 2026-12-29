@@ -183,9 +183,9 @@ func TestRenameHTTPFailure(t *testing.T) {
 	}
 }
 
-type loseRenameResponse struct{ *fakeESA }
+type losePatchResponse struct{ *fakeESA }
 
-func (api loseRenameResponse) RoundTrip(req *http.Request) (*http.Response, error) {
+func (api losePatchResponse) RoundTrip(req *http.Request) (*http.Response, error) {
 	resp, err := api.fakeESA.RoundTrip(req)
 	if err == nil && req.Method == http.MethodPatch {
 		resp.Body.Close()
@@ -197,7 +197,7 @@ func (api loseRenameResponse) RoundTrip(req *http.Request) (*http.Response, erro
 func TestRenameLostResponse(t *testing.T) {
 	api := setupCLI(t)
 	api.post = dailyPost("本文")
-	http.DefaultTransport = loseRenameResponse{api}
+	http.DefaultTransport = losePatchResponse{api}
 	checkJSONError(t, "再送せず", 0, "rename", "-p729", "--name", "新しい題", "--expected-revision=1")
 	api.wantRequests(t, getRequest, updateRequest)
 	if api.post["name"] != "新しい題" || api.post["revision_number"] != 2 {

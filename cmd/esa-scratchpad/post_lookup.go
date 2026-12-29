@@ -18,6 +18,39 @@ type dailyPosts struct {
 	warn   io.Writer
 }
 
+// 書き込みロックの取得後、画像送信や変更不要の判定よりも前に対象と版を確認する。
+func (cmd command) lookupForWrite(ctx context.Context, cfg config, posts *dailyPosts) (*esa.Post, error) {
+	// 番号指定とタグ操作は記事番号の記録や新規作成を行わない。
+	if cmd.postNumber != 0 || cmd.action == "add-tag" || cmd.action == "remove-tag" {
+		post, err := cmd.readPost(ctx, cfg)
+		if err != nil {
+			return nil, err
+		}
+		if cmd.expectedRevision != 0 && post.RevisionNumber != cmd.expectedRevision {
+			return nil, fmt.Errorf("記事 #%d の最新版 (%d) が確認済みのリビジョン %d と一致しません。get-post で内容を確認し直してください", post.Number, post.RevisionNumber, cmd.expectedRevision)
+		}
+		return post, nil
+	}
+
+	index, err := readPostIndex(posts.dir)
+	if err != nil {
+		return nil, err
+	}
+	posts.index = index
+	category := cmd.category(cfg.prefix)
+	post, err := posts.lookup(ctx, category)
+	if err != nil || post != nil {
+		return post, err
+	}
+	if cmd.action != "add" && cmd.action != "upsert" {
+		return nil, fmt.Errorf("指定日付の投稿が見つかりません: %s", category)
+	}
+	if cfg.postName == "" {
+		return nil, errors.New("新規作成時にESA_POST_NAMEは空にできません")
+	}
+	return nil, nil
+}
+
 func (d dailyPosts) lookup(ctx context.Context, category string) (*esa.Post, error) {
 	post, err := d.index.lookup(ctx, d.client, category)
 	if err != nil || post == nil {
