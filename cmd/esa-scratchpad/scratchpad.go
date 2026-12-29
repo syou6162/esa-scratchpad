@@ -224,7 +224,7 @@ func (cmd command) apply(ctx context.Context, cfg config, posts dailyPosts) (res
 	if post == nil {
 		created, err := posts.create(ctx, esa.CreatePostInput{
 			Name: cfg.postName, Category: cmd.category(cfg.prefix), BodyMD: scratchpad.Entries{entry}.Body(),
-			Tags: withWeekday(nil, cmd.date), Message: cmd.changeMessage("新規作成"),
+			Tags: []string{weekdays[cmd.date.Weekday()]}, Message: cmd.changeMessage("新規作成"),
 		})
 		if err != nil {
 			return result{}, err
@@ -244,7 +244,7 @@ func (cmd command) apply(ctx context.Context, cfg config, posts dailyPosts) (res
 	if err != nil {
 		return result{}, err
 	}
-	updated, err := cmd.saveEntries(ctx, cfg, post, body, cmd.changeMessage(message), posts.warn)
+	updated, err := saveEntries(ctx, cfg, post, body, cmd.changeMessage(message), posts.warn)
 	if err != nil {
 		return result{}, err
 	}
@@ -254,7 +254,7 @@ func (cmd command) apply(ctx context.Context, cfg config, posts dailyPosts) (res
 	return result{post: updated, timestamp: entry.TimestampID, operation: operation, message: success}, nil
 }
 
-func (cmd command) saveEntries(ctx context.Context, cfg config, post *esa.Post, body, message string, warn io.Writer) (*esa.Post, error) {
+func saveEntries(ctx context.Context, cfg config, post *esa.Post, body, message string, warn io.Writer) (*esa.Post, error) {
 	// GET 後の別端末の編集を保持するため、整形前の本文をマージの基準にする。
 	// 最後のメモを削除するときも空の body_md を送る。
 	fields := map[string]any{
@@ -263,12 +263,7 @@ func (cmd command) saveEntries(ctx context.Context, cfg config, post *esa.Post, 
 			"body_md": post.BodyMD, "number": post.RevisionNumber, "user": post.UpdatedBy.ScreenName,
 		},
 	}
-	// タグは配列ごと置換される。日付指定で曜日を補う場合だけ送り、一覧の欠落は空とみなさない。
-	if cmd.postNumber == 0 && post.Tags != nil {
-		if tags := withWeekday(post.Tags, cmd.date); len(tags) != len(post.Tags) {
-			fields["tags"] = tags
-		}
-	}
+	// タグは配列ごと置換されるため送らない。曜日タグは新規作成時だけ付与する。
 	updated, err := cfg.patchPost(ctx, post.Number, fields)
 	if err != nil {
 		return nil, apiError("更新", err)
@@ -349,12 +344,3 @@ func checkAfterUpload(ctx context.Context, client *esa.Client, newCategory strin
 }
 
 var weekdays = []string{"日曜日", "月曜日", "火曜日", "水曜日", "木曜日", "金曜日", "土曜日"}
-
-func withWeekday(tags []string, date time.Time) []string {
-	for _, tag := range tags {
-		if slices.Contains(weekdays, tag) {
-			return tags
-		}
-	}
-	return append(tags, weekdays[date.Weekday()])
-}

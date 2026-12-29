@@ -58,7 +58,7 @@ go test -race -run 'Test(DailyUpdate|EntryUpdate|Image(Add|Edit)ByPostNumber|Ima
 
 `TestEntryUpdateConcurrentMerge` は、15時・18時・12時の順に並んだCRLFの記事で、別端末が15時のメモを変更し、CLIが12時のメモを修正・削除するか19時のメモを追加するケースを再現します。日付指定の `add`、`edit`、`delete`、`upsert` (追加と更新)、記事番号指定の `add`、`upsert`、`delete` で、元の全文・版・更新者と、対象外の順序や改行を保った更新本文を検証します。テスト用のesa APIが競合 (`overlapped: true`) を返したときは、再送せず履歴の確認を促します。
 
-`TestDailyUpdateMergeBase` は検索結果が古くても番号で再取得したMarkdown全文・版番号・最終更新者を `original_revision` に使うことを確認します。`TestDailyUpdateWeekday` はタグ配列を取得でき、かつ曜日がない場合だけタグを送ることを検証します。
+`TestDailyUpdateMergeBase` は検索結果が古くても番号で再取得したMarkdown全文・版番号・最終更新者を `original_revision` に使うことを確認します。`TestDailyUpdatePreservesTags` は曜日タグの有無・空配列・nullにかかわらず、既存記事のadd/edit/delete/upsertでタグを送らないことを検証します。`TestEntryUpdateConcurrentMerge` は別端末の本文とタグの変更が同時に行われても両方保持することを確認します。
 
 `TestUpsertMergedTarget` はマージ後の識別行が重複・移動・消失した場合や、本文を解析できない場合に、成功を返さず再送もしないことを確認します。
 
@@ -112,7 +112,7 @@ go test -race -run 'Test(Rollback|ConcurrentRollback|LockTimeoutBeforeRequests)'
 - `TestTagOperationsProperty` は元のタグや操作を変え、対象外のタグの順序と本文を保ち、変更があるときだけ更新を送ってリビジョン番号が進むことを確認します。
 - `TestListRevisionsProperty` は版番号やAPIの返却順を変えて、更新時刻をJSTで表示し、版番号の降順で要約だけを返すことを確認します。
 - `TestRollbackTagsProperty` は現在のタグと復元先のタグを変え、許可外のタグが増減するときだけ拒否し、入力の並びを変更しないことを確認します。
-- `TestWeekdayProperty` は日付とタグを変えながら、既存のタグを保持し、曜日タグがなければ1つだけ追加し、繰り返しても結果が変わらないことを確認します。
+- `TestCreationWeekdayProperty` は日付とadd/upsertを変えながら、新規作成時に対象日の曜日タグを1つだけ付与することを確認します。
 
 試行回数を増やす場合は次のコマンドを使います。失敗した場合はrapidが出力する `-rapid.failfile` または `-rapid.seed` 付きのコマンドで再現し、最小の失敗例を固定テストに加えます。
 

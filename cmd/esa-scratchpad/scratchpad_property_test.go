@@ -15,7 +15,7 @@ import (
 	"pgregory.net/rapid"
 )
 
-// 曜日タグが既にある記事では、タグを送り直さず直前の版をマージの基準にする。
+// 既存記事ではタグを送らず、直前の版をマージの基準にする。
 func checkDailyEntryPatch(t *rapid.T, patch map[string]any, before string, revision int) {
 	want := map[string]any{"body_md": before, "number": float64(revision), "user": "editor"}
 	if _, sentTags := patch["tags"]; sentTags || !reflect.DeepEqual(patch["original_revision"], want) {
@@ -120,24 +120,28 @@ func TestEntrySequenceProperty(t *testing.T) {
 	})
 }
 
-func TestWeekdayProperty(t *testing.T) {
+func TestCreationWeekdayProperty(t *testing.T) {
+	api := setupCLI(t)
+	path := filepath.Join(os.Getenv("XDG_STATE_HOME"), "esa-scratchpad", "posts.json")
 	rapid.Check(t, func(t *rapid.T) {
-		// 2024-01-01 は月曜日。曜日は既存タグの位置にかかわらず、なければ末尾に1度だけ追加する。
+		*api = fakeESA{searchBody: `{"posts":[],"total_count":0}`}
+		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		// 2024-01-01 は月曜日。新規作成する日付の曜日だけを付与する。
 		days := []string{"月曜日", "火曜日", "水曜日", "木曜日", "金曜日", "土曜日", "日曜日"}
 		offset := rapid.IntRange(0, 3660).Draw(t, "days from Monday")
 		date := time.Date(2024, 1, 1+offset, 0, 0, 0, 0, time.UTC)
-		tags := rapid.SliceOfN(rapid.SampledFrom([]string{"卓球", "日報", "Monday", "日曜日記"}), 0, 10).Draw(t, "tags")
-		want := slices.Clone(tags)
-		if rapid.Bool().Draw(t, "has weekday") {
-			i := rapid.IntRange(0, len(tags)).Draw(t, "position")
-			tags = slices.Insert(tags, i, rapid.SampledFrom(days).Draw(t, "existing weekday"))
-			want = slices.Clone(tags)
-		} else {
-			want = append(want, days[offset%7])
+		action := rapid.SampledFrom([]string{"add", "upsert"}).Draw(t, "action")
+		args := []string{action, "-d", date.Format(time.DateOnly), "--text", "記録"}
+		if action == "upsert" {
+			args = append(args, "--match-line", "記録")
 		}
-		got := withWeekday(tags, date)
-		if !slices.Equal(got, want) || !slices.Equal(withWeekday(got, date), want) {
-			t.Fatalf("withWeekday(%v, %v) = %v, want %v", tags, date, got, want)
+		var stdout, stderr strings.Builder
+		code := run(args, &stdout, &stderr)
+		if code != 0 || !slices.Equal(api.requests, []string{searchRequest, createRequest}) ||
+			!reflect.DeepEqual(api.lastWrite["tags"], []any{days[offset%7]}) {
+			t.Fatalf("%v: exit=%d requests=%v patch=%v stderr=%s", args, code, api.requests, api.lastWrite, stderr.String())
 		}
 	})
 }
