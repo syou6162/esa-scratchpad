@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 )
@@ -42,16 +43,27 @@ func stateDir() (string, error) {
 	return dir, nil
 }
 
+// Windows でも読み取り中の posts.json を置換できるよう、保存側の
+// Root.Rename と組み合わせて削除共有を許すハンドルを開く。
+func openPostIndex(dir string) (*os.File, error) {
+	return os.OpenInRoot(dir, "posts.json")
+}
+
 // 保存した番号を読み損ねると、作成済みの記事を新規作成しかねない。
 func readPostIndex(dir string) (postIndex, error) {
-	path := filepath.Join(dir, "posts.json")
-	data, err := os.ReadFile(path)
+	f, err := openPostIndex(dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return make(postIndex), nil
 	}
 	if err != nil {
 		return nil, err
 	}
+	data, err := io.ReadAll(f)
+	f.Close()
+	if err != nil {
+		return nil, fmt.Errorf("posts.json の読み込みに失敗しました: %w", err)
+	}
+	path := filepath.Join(dir, "posts.json")
 	var index postIndex
 	if err := json.Unmarshal(data, &index); err != nil {
 		return nil, fmt.Errorf("%s の読み込みに失敗しました: %w", path, err)
@@ -97,5 +109,10 @@ func (index postIndex) save(dir, team, category string, ref postRef) error {
 	if err := errors.Join(writeErr, syncErr, closeErr); err != nil {
 		return err
 	}
-	return os.Rename(f.Name(), filepath.Join(dir, "posts.json"))
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	return root.Rename(filepath.Base(f.Name()), "posts.json")
 }

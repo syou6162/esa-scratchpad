@@ -110,6 +110,7 @@ func TestReadDayErrors(t *testing.T) {
 	checkJSONError(t, "posts.json", 0, "list", "-d", day)
 	t.Setenv("XDG_STATE_HOME", "")
 	t.Setenv("HOME", "relative")
+	t.Setenv("USERPROFILE", "relative")
 	checkJSONError(t, "絶対パス", 0, "get", "-t", entryID)
 	api.wantRequests(t)
 }
@@ -126,5 +127,25 @@ func TestPermalinkUsesPostURL(t *testing.T) {
 	out, _ = invoke(t, 0, "get", "-p", "729", "-t", entryID, "--json")
 	if !strings.Contains(out, `"entry_url": ""`) || strings.Contains(out, "#"+entryID) {
 		t.Fatal(out)
+	}
+}
+
+func TestReadEscapesTerminalControlsOnlyInPlainOutput(t *testing.T) {
+	api := setupCLI(t)
+	const text = "観戦\x1b[2J\x07\u009b\u202eメモ\n\t次の行"
+	api.post = dailyPost(entryBlock(entryID, text))
+	for _, args := range [][]string{{"list", "-p", "729"}, {"get", "-p", "729", "-t", entryID}} {
+		out, _ := invoke(t, 0, args...)
+		if strings.ContainsAny(out, "\x1b\x07\u009b\u202e") || !strings.Contains(out, "観戦") || !strings.Contains(out, "メモ") {
+			t.Fatalf("unsafe or missing text in %q", out)
+		}
+		if args[0] == "get" && !strings.Contains(out, "\n\t次の行") {
+			t.Fatalf("lost markdown layout: %q", out)
+		}
+	}
+	out, _ := invoke(t, 0, "get", "-p", "729", "-t", entryID, "--json")
+	var got struct{ Text string }
+	if err := json.Unmarshal([]byte(out), &got); err != nil || got.Text != text {
+		t.Fatalf("JSON text changed: %q", out)
 	}
 }

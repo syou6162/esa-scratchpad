@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"unicode"
 
 	"github.com/syou6162/esa-go/scratchpad"
 )
@@ -48,9 +49,9 @@ func (r result) jsonData(action string) map[string]any {
 func (r result) print(w io.Writer, action string) {
 	switch action {
 	case "list", "get":
-		fmt.Fprintf(w, "投稿 #%d (リビジョン %d): %s\n", r.post.Number, r.post.RevisionNumber, r.post.URL)
+		fmt.Fprintf(w, "投稿 #%d (リビジョン %d): %s\n", r.post.Number, r.post.RevisionNumber, terminalText(r.post.URL))
 	default:
-		fmt.Fprintf(w, "✓ %s\n  投稿: %s\n", r.message, r.post.URL)
+		fmt.Fprintf(w, "✓ %s\n  投稿: %s\n", r.message, terminalText(r.post.URL))
 	}
 	switch action {
 	case "list":
@@ -79,11 +80,25 @@ func displayText(text string) string {
 	if text == "" {
 		return "(本文なし)"
 	}
-	return text
+	return terminalText(text)
+}
+
+// 共有メモの制御文字で端末を操作させない。Markdownの改行とタブは残す。
+// JSONには適用せず、読み取った本文をそのまま復元できるようにする。
+func terminalText(text string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '\n' || r == '\t' {
+			return r
+		}
+		if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) {
+			return unicode.ReplacementChar
+		}
+		return r
+	}, text)
 }
 
 func printPermalink(w io.Writer, url string) {
 	if url != "" {
-		fmt.Fprintln(w, "  メモ:", url)
+		fmt.Fprintln(w, "  メモ:", terminalText(url))
 	}
 }

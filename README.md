@@ -43,7 +43,7 @@ esa-scratchpad list --post-number 12345
 esa-scratchpad get -p 12345 -t 153000123456
 ```
 
-`list` のJSONには `entries` 配列が入ります。各メモには時刻 (`display_time`)、12桁のID (`timestamp_id`、`HHMMSSffffff`)、空行を除いた最初の行 (`first_line`、前後の空白を除く)、パーマリンク (`entry_url`) が含まれます。`get` は `--timestamp` (`-t`) が必須で、`first_line` の代わりに画像を含むMarkdown本文全体を `text` で返します。時刻アンカーは本文に含みません。
+`list` のJSONには `entries` 配列が入ります。各メモには時刻 (`display_time`)、12桁のID (`timestamp_id`、`HHMMSSffffff`)、空行を除いた最初の行 (`first_line`、前後の空白を除く)、パーマリンク (`entry_url`) が含まれます。`get` は `--timestamp` (`-t`) が必須で、`first_line` の代わりに画像を含むMarkdown本文全体を `text` で返します。時刻アンカーは本文に含みません。通常表示では改行・タブを除く制御文字と双方向テキストの制御文字を `�` に置き換えます。本文をそのまま取得するには `--json` を使ってください。
 
 記事にメモがない場合は `entries: []`、メモの本文が空の場合は `text: ""` です。記事や指定したIDが見つからない場合はエラーになります。
 
