@@ -45,23 +45,12 @@ description: esa.ioのラクガキ帳でメモの一覧表示・取得・投稿�
 `add`、`upsert`、`edit`、`delete`、`rename`、`rollback` には毎回 `--change-reason` を付け、依頼に基づいて変更が必要な理由を一文で書く。理由はそのままesaの編集履歴に残るため、認証情報を含めない。タグ操作には指定しない。
 
 ```bash
-# 一覧の first_line から候補を選び、同じ日の timestamp_id で本文を確認
-esa-scratchpad list --date 2026-05-18 --json
-esa-scratchpad get --date 2026-05-18 --timestamp 185700000000 --json
-
 # 書き込み
 esa-scratchpad add --text "メモ内容" --change-reason "打ち合わせの決定事項を残すため" --json
 
 # 日付とタイムスタンプを指定して書き込み
 esa-scratchpad add --text "メモ内容" --date 2026-05-18 --timestamp 185700000000 \
   --change-reason "当日記録し忘れた調査結果を補うため" --json
-
-# 編集・削除は確認した日付とIDを day と timestamp_id に設定し、依頼された操作だけを実行
-esa-scratchpad edit --date "$day" --timestamp "$timestamp_id" --text "修正内容" \
-  --change-reason "主催者から開始時刻の訂正が届いたため" --json
-
-# 削除
-esa-scratchpad delete --date "$day" --timestamp "$timestamp_id" --change-reason "同じメモを二重に投稿したため" --json
 
 # 日別記事全体を取得。タイトル変更を依頼された場合は確認した post_number と revision_number を使う
 esa-scratchpad get-post --date 2026-05-18 --json
@@ -73,6 +62,35 @@ esa-scratchpad rename -p "$post_number" --expected-revision "$revision_number" -
 - `get-post` の `body` は時刻アンカーを含む最新のMarkdown全文。メモに分割せず、同じ版の `title`、`category`、`tags`、`wip` も返す
 - 日付を使うコマンドでは、日付も記事番号も省略するとJSTの今日が対象。日付での読み取りは保存済みの記事番号を優先し、番号がなければ検索する。`list`、`get`、`get-post` は書き込みロックを取得せず、状態ファイルを変更しない
 - `entries: []` はメモがない記事、`text: ""` は本文が空のメモを示す。記事やIDが見つからない場合はエラーになる。対象を確認できないまま編集・削除しない
+
+## メモの編集・削除
+
+`list` の `first_line` から候補を選び、記事の `post_number` と対象の `timestamp_id` を使って `get` で本文を確認する。記事番号が分かっていれば一覧も `-p` で取得する。
+
+```bash
+esa-scratchpad list --date 2026-05-18 --json
+esa-scratchpad get -p "$post_number" -t "$timestamp_id" --json
+```
+
+以下のうち依頼された操作だけを実行する。`get` の `post_number`、`timestamp_id`、`revision_number` をそのまま使う。CLIでは `-t` は必須で、`--expected-revision` は `-p` と併用するときだけ指定できる。
+
+```bash
+# メモ全体の置換。残す画像のMarkdownも本文に含める
+esa-scratchpad edit -p "$post_number" -t "$timestamp_id" --expected-revision "$revision_number" \
+  --text "修正内容" --change-reason "主催者から開始時刻の訂正が届いたため" --json
+
+# 既存の本文を残して画像を追加
+esa-scratchpad edit -p "$post_number" -t "$timestamp_id" --expected-revision "$revision_number" \
+  --image ./photo.png --change-reason "試合の写真を追記するため" --json
+
+# 指定のメモだけを削除
+esa-scratchpad delete -p "$post_number" -t "$timestamp_id" --expected-revision "$revision_number" \
+  --change-reason "同じメモを二重に投稿したため" --json
+```
+
+- `-p` での編集・削除はロック取得後に記事を直接取得し、本文と変更メッセージだけを変更する。タグは変更しない。CLIはesaの3-wayマージ用に取得時の全文・版番号・最終更新者も自動で送る
+- 版が違う場合や版番号・最終更新者を取得できない場合は画像の送信前に止まる。同じ記事番号とIDで本文を確認し直し、版番号だけを差し替えて再送しない。画像送信中の変更を検知すると記事の更新は中止されるが、送信済みの画像は残る
+- マージが競合した場合は終了コード1でも競合を含む本文が保存されている可能性がある。成功時も標準エラー出力を確認する。競合や版が飛んだ警告が出た場合、または更新結果が不明な場合は再送せず、同じ記事番号で `get-post` と `list-revisions` を実行して本文と履歴を確認する
 
 ## 定期メモの作成・更新
 
@@ -157,7 +175,7 @@ esa-scratchpad remove-tag -p "$post_number" --expected-revision "$revision_numbe
 
 - 同一マシンで書き込むCLIは同じ状態ディレクトリを使う。既定は `~/.local/state/esa-scratchpad/`。絶対パスの `XDG_STATE_HOME` を指定した場合はその直下の `esa-scratchpad/` を使う
 - `scratchpad.lock` と `posts.json` は削除・置換しない。ロックはプロセス終了時に解放される
-- 標準エラー出力のJSONが `error: "lock_timeout"` かつ `retryable: true` のときだけ、対象日を変えずに数秒後に再試行する。繰り返し回数には上限を設ける
+- 標準エラー出力のJSONが `error: "lock_timeout"` かつ `retryable: true` のときだけ、指定した記事番号・版・日付を変えずに数秒後に再試行する。繰り返し回数には上限を設ける
 - 作成結果が不明な場合は、記事とメモの有無を確認する。作成済みの警告が出たら再送しない
 
 ## 投稿・編集後の確認と報告
@@ -168,5 +186,5 @@ esa-scratchpad remove-tag -p "$post_number" --expected-revision "$revision_numbe
 esa-scratchpad get --post-number 12345 --timestamp 185700000000 --json
 ```
 
-- `--post-number` (`-p`) は `list`、`get`、`get-post`、`rename`、`list-revisions`、`get-revision`、`list-tags`、`add-tag`、`remove-tag` で使え、`rollback` では必須。`--date` とは併用しない。検索を経由しないので投稿直後も確認できる。現在の記事のカテゴリは `<カテゴリプレフィックス>/YYYY/MM/DD` に限られるため、投稿時に `--category-prefix` を変更した場合は同じ値を指定する
+- `--post-number` (`-p`) は `list`、`get`、`get-post`、`edit`、`delete`、`rename`、`list-revisions`、`get-revision`、`list-tags`、`add-tag`、`remove-tag` で使え、`rollback` では必須。`--date` とは併用しない。検索を経由しないので投稿直後も確認できる。現在の記事のカテゴリは `<カテゴリプレフィックス>/YYYY/MM/DD` に限られるため、投稿時に `--category-prefix` を変更した場合は同じ値を指定する
 - 成功時の `revision_number` は記事全体のリビジョン番号。ユーザーには `add`、`upsert`、`edit`、`get` の `entry_url` または `list` の対象メモの `entry_url` をパーマリンクとして報告する。`delete` や `get-post`、タイトル・タグ変更の報告には記事の `post_url` を使う

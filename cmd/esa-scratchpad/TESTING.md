@@ -44,11 +44,23 @@ go test -race -run 'Test(Upsert|ConcurrentUpsert|LockTimeoutBeforeRequests)' ./c
 go test -race -run 'Test(Read|Permalink|ListGet)' ./cmd/esa-scratchpad
 ```
 
+## 記事番号と版を指定したメモの編集・削除
+
+`TestEntryUpdateByNumber` は日付別の記事番号を参照できなくても指定した記事を編集でき、最後のメモを削除しても記事とタグが残ることを確認します。`TestEntryUpdateRejectsTarget` は記事やIDが見つからない場合、カテゴリが違う場合、IDが重複する場合の書き込みを検出します。
+
+`TestImageEditByPostNumber` は版が違うときは画像を送らず、画像送信中に記事が変わったときは本文を更新しないことを確認します。`TestEntryUpdateLostResponse` では更新後の応答が失われても再送せず、編集履歴の確認を促すことを検証します。
+
+```sh
+go test -race -run 'Test(EntryUpdate|ImageEditByPostNumber|ConcurrentPostUpdatesAfterTag|LockTimeoutBeforeRequests)' ./cmd/esa-scratchpad
+```
+
+`TestEntryUpdateConcurrentMerge` は別端末でメモBを変更した直後にメモAを削除するケースを、テスト用のesa APIで再現します。取得した本文・版番号・最終更新者を `original_revision` に指定した場合だけメモBの変更が残ります。`TestEntryUpdateResponse` は競合 (`overlapped: true`) を成功として扱わないことも確認します。
+
 ## 日別記事の全文取得と版を指定した更新
 
 `TestGetPostFreshMarkdown` は検索に残る旧版を使わず、時刻IDの重複や手書きの行も含めて全文を取得し、端末表示でだけ制御文字を置換することを確認します。`TestPostMetadataLifecycle` はタイトル変更・タグ追加・タグ削除で版を順に指定し、本文や対象外のタグを保持することを検証します。
 
-`TestConcurrentPostUpdatesAfterTag` は別プロセスのタグ更新で版が進んだときに、後続がロック取得後のGETだけで終了することを確認します。`TestPostMetadataDraft` は下書きの改名・タグ更新時にWIPを送らないことを検証します。`TestRenamePreservesConcurrentDraft` は、GETの直後に別の編集者が記事を下書きに戻した場合に、改名で再公開せず、変更された本文も残して版の飛びを警告することを確認します。
+`TestConcurrentPostUpdatesAfterTag` は別プロセスのタグ更新で版が進んだときに、後続のメモ編集・削除、改名、タグ操作がロック取得後のGETだけで終了することを確認します。`TestPostMetadataDraft` は下書きの改名・タグ更新時にWIPを送らないことを検証します。`TestRenamePreservesConcurrentDraft` は、GETの直後に別の編集者が記事を下書きに戻した場合に、改名で再公開せず、変更された本文も残して版の飛びを警告することを確認します。
 
 ```sh
 go test -race -run 'Test(GetPost|PostMetadata|Rename|ConcurrentPostUpdatesAfterTag|LockTimeoutBeforeRequests)' ./cmd/esa-scratchpad
@@ -89,6 +101,7 @@ go test -race -run 'Test(Rollback|ConcurrentRollback|LockTimeoutBeforeRequests)'
 - `TestEntrySequenceProperty` は検索結果を0件に固定し、追加、編集、削除、改名を組み合わせます。各操作の直後にIDと本文の対応、表示順、記事タイトル、APIへの書き込みを独立したモデルと照合します。
 - `TestUpsertSequenceProperty` は同一時刻で異なる識別行のメモを繰り返し作成・更新します。記事全体、既存ID、パーマリンク、版番号、再送時の書き込みの有無を独立したモデルと照合します。
 - `TestListGetProperty` は記事内の並び順や本文を変えて一覧の降順・先頭行を検証し、選んだIDで取得した本文、時刻、パーマリンクを照合します。
+- `TestEntryUpdateProperty` は同じ秒に並ぶメモから1件を選び、古い版ではGETだけ、最新の版では対象1件の編集・削除だけが起きることを、送信内容と記事全体で照合します。
 - `TestGetPostProperty` はタイトル、日別カテゴリ、タグ、本文、下書き状態、版番号を変え、GET 1回で同じ版の情報だけをJSONに出力することを確認します。
 - `TestTagOperationsProperty` は元のタグや操作を変え、対象外のタグの順序と本文を保ち、変更があるときだけ更新を送ってリビジョン番号が進むことを確認します。
 - `TestListRevisionsProperty` は版番号やAPIの返却順を変えて、更新時刻をJSTで表示し、版番号の降順で要約だけを返すことを確認します。

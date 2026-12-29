@@ -29,6 +29,8 @@ func TestLockTimeoutBeforeRequests(t *testing.T) {
 			{"upsert", "--match-line", "識別行", "--text", "識別行"},
 			{"edit", "-t", entryID, "--text", "変更"},
 			{"delete", "-t", entryID},
+			{"edit", "-p729", "--expected-revision=9", "-t", entryID, "--text", "修正"},
+			{"delete", "-p729", "--expected-revision=9", "-t", entryID},
 			{"rename", "--name", "表題"},
 			{"rename", "-p729", "--expected-revision=9", "--name", "表題"},
 			{"rollback", "-p729", "-r7", "--expected-revision=9"},

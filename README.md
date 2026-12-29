@@ -111,16 +111,41 @@ esa-scratchpad upsert -d 2026-05-18 --match-line '記録ID: daily-report' \
 
 ### edit — エントリを修正
 
+`edit` と `delete` はどちらも12桁の `--timestamp` (`-t`) が必須です。日付が分かる場合は `--date` (省略時はJSTの今日)、記事番号が分かる場合は `--post-number` (`-p`) で記事を指定します。両方は指定できません。
+
 ```bash
-esa-scratchpad edit --timestamp 153000123456 --text "開始は15時半" \
-  --change-reason "主催者から開始時刻の訂正が届いたため"
+# list の post_number と対象の timestamp_id で本文を確認
+esa-scratchpad list -d 2026-05-18 --json
+esa-scratchpad get -p 12345 -t 153000123456 --json
+
+# get で確認した revision_number が 9 の場合
+esa-scratchpad edit -p 12345 -t 153000123456 --expected-revision 9 \
+  --text "開始は15時半" --change-reason "主催者から開始時刻の訂正が届いたため" --json
 ```
+
+`-p` で編集・削除する場合は書き込みロックを取ってから指定の記事を直接取得し、日別カテゴリを確認します。検索や保存済みの記事番号は使わず、記事の新規作成もしません。変更するのは記事本文と変更メッセージだけです。曜日タグがない場合も追加しません。
+
+`-p` と併用する `--expected-revision` は任意です。指定した版と異なる場合は画像の送信や記事の更新を始める前に止まります。別のメモの変更でも記事の版は進むため、番号だけを差し替えず、同じ記事番号とIDで `get` をやり直してください。
 
 ### delete — エントリを削除
 
 ```bash
-esa-scratchpad delete --timestamp 153000123456
+# 削除対象の本文を確認し、取得した版が 12 ならその版を指定
+esa-scratchpad get -p 12345 -t 185700000000 --json
+esa-scratchpad delete -p 12345 -t 185700000000 --expected-revision 12 \
+  --change-reason "同じメモを二重に投稿したため" --json
 ```
+
+最後のメモを削除しても記事は残ります。
+
+#### 記事番号で編集・削除するときの同時更新
+
+`edit -p` と `delete -p` は、`--expected-revision` の有無にかかわらず、取得した記事の元のMarkdown全文・版番号・最終更新者 (`updated_by.screen_name`) を `post.original_revision` として送ります。取得後に別端末から変更が入っても、[esaの3-wayマージ](https://docs.esa.io/posts/102#original_revisionについて) で両方の変更を取り込むためです。版番号や最終更新者が取得できなければ、画像を送る前に中止します。日付指定の動作は変わりません。
+
+- esaが競合を返した場合 (`overlapped: true`) は終了コード1になります。競合を含む本文がすでに保存された可能性があります。
+- 競合の報告がなくても、更新で版が2以上進んだ場合は成功とともに標準エラー出力に警告が出ます。
+
+競合や警告が出た場合、または更新結果が不明な場合は、再送せずに `get-post -p 12345` で現在の本文を、`list-revisions -p 12345` で履歴を確認してください。
 
 ### rename — タイトルを変更
 
@@ -209,7 +234,7 @@ esa-scratchpad remove-tag -p 12345 --tag 卓球 --json
 
 #### 複数のエージェントがタグを変更するとき
 
-同じ記事に書き込むエージェントは、同じマシンの同じ状態ディレクトリを使うCLIに書き込みを集約してください。メモの追加・編集・削除でもタグを送信するため、これらの操作も同じロックで直列化します。
+同じ記事に書き込むエージェントは、同じマシンの同じ状態ディレクトリを使うCLIに書き込みを集約してください。メモの書き込みも同じロックで直列化します。`add`、`upsert`、日付での `edit`・`delete` は記事の更新時にタグも送信します。`-p` での `edit`・`delete` はタグを送信しません。
 
 [esaの記事更新API](https://docs.esa.io/posts/102) にはタグ配列全体を送ります。別端末やブラウザからの編集はロックの対象外で、同時にタグを変更すると片方が失われることがあります。タグ更新の前後でリビジョン番号が2以上進むと、CLIは成功を返しつつ標準エラー出力で警告します。すべての競合を検出できるわけではありません。
 
@@ -233,8 +258,8 @@ esa-scratchpad remove-tag -p 12345 --tag 卓球 --json
 | フラグ | 短縮 | 説明 | デフォルト |
 |--------|------|------|-----------|
 | `--date` | `-d` | 対象日付 (YYYY-MM-DD、`rollback` では使用不可) | 今日 (JST) |
-| `--post-number` | `-p` | `list`、`get`、`get-post`、`rename`、`list-revisions`、`get-revision`、`list-tags`、`add-tag`、`remove-tag` で日付の代わりに指定する記事番号。`rollback` では必須 | なし |
-| `--expected-revision` | | 確認した最新版の番号 (正の整数)。`rename`、`add-tag`、`remove-tag` では `-p` と併用する場合のみ任意。`rollback` では必須 | なし |
+| `--post-number` | `-p` | `list`、`get`、`get-post`、`edit`、`delete`、`rename`、`list-revisions`、`get-revision`、`list-tags`、`add-tag`、`remove-tag` で日付の代わりに指定する記事番号。`rollback` では必須 | なし |
+| `--expected-revision` | | 確認した最新版の番号 (正の整数)。`edit`、`delete`、`rename`、`add-tag`、`remove-tag` では `-p` と併用する場合のみ任意。`rollback` では必須 | なし |
 | `--category-prefix` | `-c` | カテゴリプレフィックス | 環境変数 `ESA_CATEGORY_PREFIX` |
 | `--json` | | JSON 形式で出力 | false |
 
@@ -253,8 +278,8 @@ esa-scratchpad add --text "観戦メモ" --image "第1試合.png" --image "第2�
 # 画像だけで新しいメモを作る
 esa-scratchpad add --image ./photo.webp
 
-# 指定したメモの本文と既存画像を残して追記する
-esa-scratchpad edit -t 153000123456 --image ./photo.png
+# get で確認した記事番号・ID・版を指定し、本文と既存画像を残して追記する
+esa-scratchpad edit -p 12345 -t 153000123456 --expected-revision 9 --image ./photo.png
 
 # テキストを指定すると、メモ全体を新しい本文と画像で置き換える
 esa-scratchpad edit -t 153000123456 --text-file memo.md --image ./photo.png
@@ -317,7 +342,7 @@ macOS、Linux、FreeBSD、OpenBSD、NetBSD、DragonFly BSD、Solaris、illumos�
 }
 ```
 
-自動再試行はこのエラーに限り、回数に上限を設けてください。日付をまたぐ可能性があれば最初から `--date` を指定します。
+自動再試行はこのエラーに限り、回数に上限を設けてください。記事番号や確認した版は変えず、日付で指定する場合は日付をまたいでも対象が変わらないよう最初から `--date` を指定します。
 
 #### 作成結果が不明な場合
 

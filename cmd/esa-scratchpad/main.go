@@ -135,14 +135,14 @@ func parseOptions(args []string, stdout io.Writer) (options, error) {
 			fs.StringArrayVar(&o.images, "image", nil, "添付する画像のパス (複数回指定可、editで画像のみ指定すると既存の本文に追記)")
 		}
 	case "delete":
-		// タイムスタンプのみ。
+		// 対象記事とタイムスタンプは共通のオプションで指定する。
 	case "rename":
 		fs.StringVar(&o.name, "name", "", "新しいタイトル (必須)")
 	default:
 		return o, fmt.Errorf("不明なコマンド: %s", o.action)
 	}
 	switch o.action {
-	case "rename", "add-tag", "remove-tag":
+	case "edit", "delete", "rename", "add-tag", "remove-tag":
 		fs.StringVar(&o.expectedRevision, "expected-revision", "", "確認済みの最新リビジョン番号 (--post-number と併用)")
 		fallthrough
 	case "list", "get", "get-post", "list-tags", "list-revisions", "get-revision":

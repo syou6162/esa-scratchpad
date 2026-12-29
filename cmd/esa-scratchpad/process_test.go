@@ -193,6 +193,8 @@ func TestConcurrentRollbackAfterTag(t *testing.T) {
 
 func TestConcurrentPostUpdatesAfterTag(t *testing.T) {
 	for _, args := range [][]string{
+		{"edit", "-t", entryID, "--text", "修正"},
+		{"delete", "-t", entryID},
 		{"rename", "--name", "新しいタイトル"},
 		{"add-tag", "--tag", "読書"},
 		{"remove-tag", "--tag", "卓球"},
