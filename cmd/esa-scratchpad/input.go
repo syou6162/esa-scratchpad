@@ -59,7 +59,7 @@ var (
 	titleStart  = regexp.MustCompile(`^[a-zA-Z0-9\x{3040}-\x{30ff}\x{4e00}-\x{9fff}\x{ff65}-\x{ff9f}]`)
 )
 
-// Rust版では行頭の中黒を許可するため、esa-goの記法ルールを個別に適用する。
+// 行頭の中黒を許可するため、esa-goの記法ルールを個別に適用する。
 func validateText(text string) error {
 	var issues []string
 	// ParseEntriesは改行の直後にある --- をエントリの境界として扱う。
@@ -92,7 +92,7 @@ func validateText(text string) error {
 	return nil
 }
 
-// 半角空白と先頭文字の制約はRust版のCLIに合わせる。
+// 記事名には半角空白を許さず、先頭に使える文字を制限する。
 func validateTitle(title string) error {
 	var issues []string
 	if title == "" {

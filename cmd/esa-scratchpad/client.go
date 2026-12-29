@@ -64,7 +64,7 @@ func (t esaTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	// esa-goはレスポンスヘッダーを公開しないため、Rust版と同じ残量警告をここで出す。
+	// esa-goはレスポンスヘッダーを公開しないため、APIの残量警告をここで出す。
 	remaining, err := strconv.ParseUint(resp.Header.Get("X-RateLimit-Remaining"), 10, 64)
 	if err == nil && remaining < 20 {
 		fmt.Fprintln(t.stderr, "Warning: esa.io API rate limit remaining:", remaining)

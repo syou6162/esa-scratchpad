@@ -18,7 +18,7 @@ const (
 	entryID  = "153000123456"
 )
 
-// Rust版で保存した形式をそのまま期待値にする。
+// 既存記事のアンカーと区切りを含む保存形式を期待値にする。
 func entryBlock(id, text string) string {
 	return fmt.Sprintf(`<a id="%s" href="#%s">%s:%s</a> %s`, id, id, id[:2], id[2:4], text) + "\n\n---"
 }
