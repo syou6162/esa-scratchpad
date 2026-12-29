@@ -48,7 +48,7 @@ go test -race -run 'Test(Read|Permalink|ListGet)' ./cmd/esa-scratchpad
 
 ## メモの更新と同時編集
 
-`TestEntryUpdateByNumber` は日付別の記事番号を参照できなくても指定した記事を編集でき、最後のメモを削除しても記事とタグが残ることを確認します。`TestEntryUpdateRejectsTarget` は記事やIDが見つからない場合、カテゴリが違う場合、IDが重複する場合の書き込みを検出します。
+`TestEntryUpdateByNumber` は `posts.json` が壊れた場合と、同じ日付に別の記事番号が記録された場合を扱います。記事番号指定の `edit`、`delete`、`add`、`upsert` の各操作で、指定した記事の本文が期待どおりに変わり、タグとファイルの内容は変わらないことを検証します。`TestEntryUpdateRejectsTarget` は記事やIDが見つからない場合、カテゴリが違う場合、IDが重複する場合の書き込みを検出します。
 
 `TestImageAddByPostNumber` と `TestImageEditByPostNumber` は版が違うときは画像を送らず、画像送信後に記事を再取得することを確認します。`TestEntryUpdateLostResponse` では更新後の応答が失われても再送せず、編集履歴の確認を促すことを検証します。
 
