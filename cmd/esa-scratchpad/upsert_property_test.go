@@ -29,7 +29,8 @@ func TestUpsertSequenceProperty(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		initial := entryBlock(entryID, "手動のメモ\n記録ID: A12")
 		byNumber := rapid.Bool().Draw(t, "by number")
-		target, path, tag := []string{"-d", day}, category, "月曜日"
+		target, path := []string{"-d", day}, category
+		tag := rapid.SampledFrom([]string{"記録", "月曜日"}).Draw(t, "tag")
 		if byNumber {
 			target, path, tag = []string{"--post-number", "729"}, otherDay, "手動"
 		}

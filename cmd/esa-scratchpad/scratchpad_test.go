@@ -100,7 +100,7 @@ func TestInsertAfterMultipleCollisions(t *testing.T) {
 	want := strings.ReplaceAll(top+"\n\n"+entryBlock("153000123458", "--help")+"\n\n"+rest, "\n", "\r")
 	var got map[string]any
 	if err := json.Unmarshal([]byte(out), &got); err != nil || got["timestamp_id"] != "153000123458" || got["entry_url"] != testURL+"#153000123458" ||
-		api.post["body_md"] != want || !reflect.DeepEqual(api.post["tags"], []any{"記録", "月曜日"}) {
+		api.post["body_md"] != want || !reflect.DeepEqual(api.post["tags"], []string{"記録"}) {
 		t.Fatalf("unexpected insertion: %s, post=%v", out, api.post)
 	}
 }
@@ -278,26 +278,32 @@ func TestNoWriteOnBadTarget(t *testing.T) {
 	}
 }
 
-func TestDailyUpdateWeekday(t *testing.T) {
+func TestDailyUpdatePreservesTags(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		tags []string
-		send []any
 	}{
-		{"empty list", []string{}, []any{"月曜日"}},
-		{"append weekday", []string{"記録"}, []any{"記録", "月曜日"}},
-		{"existing weekday", []string{"火曜日", "記録"}, nil},
-		{"unknown tags", nil, nil},
+		{"empty list", []string{}},
+		{"without weekday", []string{"記録"}},
+		{"existing weekday", []string{"火曜日", "記録"}},
+		{"unknown tags", nil},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			api := setupCLI(t)
-			api.post = dailyPost(entryBlock(entryID, "記録"), tc.tags...)
-			invoke(t, 0, "edit", "-d", day, "-t", entryID, "--text", "更新")
-			api.wantRequests(t, searchRequest, getRequest, updateRequest)
-			tags, sent := api.lastWrite["tags"]
-			if sent != (tc.send != nil) || (sent && !reflect.DeepEqual(tags, tc.send)) {
-				t.Fatalf("patch=%v, want tags=%v", api.lastWrite, tc.send)
-			}
-		})
+		for _, args := range [][]string{
+			{"add", "--text", "追加"},
+			{"edit", "-t", entryID, "--text", "更新"},
+			{"delete", "-t", entryID},
+			{"upsert", "--match-line", "新規", "--text", "新規"},
+			{"upsert", "--match-line", "記録", "--text", "記録\n更新"},
+		} {
+			t.Run(tc.name+"/"+strings.Join(args, " "), func(t *testing.T) {
+				api := setupCLI(t)
+				api.post = dailyPost(entryBlock(entryID, "記録"), tc.tags...)
+				invoke(t, 0, append(args, "-d", day)...)
+				api.wantRequests(t, searchRequest, getRequest, updateRequest)
+				if _, sent := api.lastWrite["tags"]; sent || !reflect.DeepEqual(api.post["tags"], tc.tags) {
+					t.Fatalf("patch=%v, tags=%v, want unchanged %v", api.lastWrite, api.post["tags"], tc.tags)
+				}
+			})
+		}
 	}
 }

@@ -44,7 +44,7 @@ func TestAddWhileSearchLags(t *testing.T) {
 			if api.post["body_md"] != body {
 				t.Fatalf("body = %q, want %q", api.post["body_md"], body)
 			}
-			if suffix != "" && !reflect.DeepEqual(api.post["tags"], []any{"記録", "月曜日"}) {
+			if suffix != "" && !reflect.DeepEqual(api.post["tags"], []string{"記録"}) {
 				t.Fatal("lost current tags")
 			}
 		})

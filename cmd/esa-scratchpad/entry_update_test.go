@@ -199,11 +199,12 @@ func TestEntryUpdateConcurrentMerge(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			api := setupCLI(t)
-			api.post = dailyPost(before, "月曜日")
+			api.post = dailyPost(before, "旧タグ")
 			api.post["revision_number"] = 9
 			api.mergeBody = func(body string, original map[string]any) string {
 				api.post["revision_number"] = 10
 				api.post["body_md"] = remoteEdit(before)
+				api.post["tags"] = []string{"別端末のタグ"}
 				want := map[string]any{"body_md": before, "number": float64(9), "user": "editor"}
 				if !reflect.DeepEqual(original, want) {
 					t.Errorf("original_revision=%v, want %v", original, want)
@@ -213,7 +214,9 @@ func TestEntryUpdateConcurrentMerge(t *testing.T) {
 			}
 			out, warning := invoke(t, 0, append(tc.args, "--json")...)
 			api.wantRequests(t, tc.requests...)
-			if api.lastWrite["body_md"] != tc.body || api.post["body_md"] != remoteEdit(tc.body) ||
+			_, sentTags := api.lastWrite["tags"]
+			if sentTags || !reflect.DeepEqual(api.post["tags"], []string{"別端末のタグ"}) ||
+				api.lastWrite["body_md"] != tc.body || api.post["body_md"] != remoteEdit(tc.body) ||
 				!strings.Contains(out, `"revision_number": 11`) || !strings.Contains(warning, "9 から 11") {
 				t.Fatalf("out=%s warning=%s post=%v patch=%v", out, warning, api.post, api.lastWrite)
 			}
