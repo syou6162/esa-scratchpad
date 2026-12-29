@@ -26,6 +26,7 @@ func TestLockTimeoutBeforeRequests(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		for _, args := range [][]string{
 			{"add", "--text", "追加"},
+			{"upsert", "--match-line", "識別行", "--text", "識別行"},
 			{"edit", "-t", entryID, "--text", "変更"},
 			{"delete", "-t", entryID},
 			{"rename", "--name", "表題"},

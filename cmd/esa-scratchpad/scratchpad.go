@@ -19,6 +19,7 @@ type result struct {
 	post        *esa.Post
 	timestamp   scratchpad.TimestampID
 	message     string
+	operation   string
 	entries     []entrySummary
 	text        string
 	history     *revisionPage
@@ -36,6 +37,7 @@ type command struct {
 	name         string
 	images       []string
 	changeReason string
+	matchLine    string
 	rollback     rollbackRevisions
 }
 
@@ -60,7 +62,8 @@ func (o options) execute(ctx context.Context, now time.Time, stderr io.Writer) (
 	}
 	cmd := command{action: o.action, date: now, name: o.name, changeReason: o.changeReason}
 	switch o.action {
-	case "add", "edit":
+	case "add", "edit", "upsert":
+		cmd.matchLine = o.matchLine
 		cmd.text, err = o.readText()
 	case "rename":
 		err = validateTitle(o.name)
@@ -78,7 +81,7 @@ func (o options) execute(ctx context.Context, now time.Time, stderr io.Writer) (
 		if err != nil {
 			return result{}, fmt.Errorf("タイムスタンプIDが不正です: %w", err)
 		}
-	} else if o.action == "add" {
+	} else if o.action == "add" || o.action == "upsert" {
 		cmd.timestamp = scratchpad.NewTimestampIDFromTime(now)
 	}
 	if o.flags.Changed("date") {
@@ -175,7 +178,7 @@ func (cmd command) apply(ctx context.Context, cfg config, posts dailyPosts) (res
 	if err != nil {
 		return result{}, err
 	}
-	if post == nil && cmd.action != "add" {
+	if post == nil && cmd.action != "add" && cmd.action != "upsert" {
 		return result{}, fmt.Errorf("指定日付の投稿が見つかりません: %s", category)
 	}
 	if post == nil && cfg.postName == "" {
@@ -194,6 +197,23 @@ func (cmd command) apply(ctx context.Context, cfg config, posts dailyPosts) (res
 	entries, err := parseEntries(post)
 	if err != nil {
 		return result{}, err
+	}
+	var operation string
+	if cmd.action == "upsert" {
+		// ロック中に対象を確定し、以降は add / edit と同じ採番・保存処理を使う。
+		found, err := findByLine(entries, cmd.matchLine)
+		if err != nil {
+			return result{}, err
+		}
+		switch {
+		case found == nil:
+			cmd.action, operation = "add", "created"
+		case found.Text == cmd.text:
+			return result{post: post, timestamp: found.TimestampID, operation: "unchanged", message: "本文に変更はありません"}, nil
+		default:
+			cmd.action, operation = "edit", "updated"
+			cmd.timestamp = found.TimestampID
+		}
 	}
 	entry, err := cmd.targetEntry(entries)
 	if err != nil {
@@ -216,7 +236,7 @@ func (cmd command) apply(ctx context.Context, cfg config, posts dailyPosts) (res
 		if err != nil {
 			return result{}, err
 		}
-		return result{post: created, timestamp: entry.TimestampID, message: "エントリを投稿しました"}, nil
+		return result{post: created, timestamp: entry.TimestampID, operation: operation, message: "エントリを投稿しました"}, nil
 	}
 	var message, success string
 	switch cmd.action {
@@ -237,7 +257,7 @@ func (cmd command) apply(ctx context.Context, cfg config, posts dailyPosts) (res
 	if err != nil {
 		return result{}, apiError("更新", err)
 	}
-	return result{post: updated, timestamp: entry.TimestampID, message: success}, nil
+	return result{post: updated, timestamp: entry.TimestampID, operation: operation, message: success}, nil
 }
 
 // 存在しないIDや重複するIDに対して画像を送信しないよう、先に操作対象を決める。

@@ -87,6 +87,9 @@ func (r result) jsonData(action string) map[string]any {
 		}
 	case "list":
 		data["entries"] = r.entries
+	case "upsert":
+		data["operation"] = r.operation
+		data["entry_url"] = r.permalink()
 	case "get":
 		data["display_time"] = r.timestamp.DisplayTime()
 		data["text"] = r.text
@@ -151,7 +154,7 @@ func (r result) print(w io.Writer, action string) {
 		if !r.timestamp.IsZero() {
 			fmt.Fprintln(w, "  タイムスタンプ:", r.timestamp.DisplayTime())
 		}
-		if action == "add" || action == "edit" {
+		if action == "add" || action == "edit" || action == "upsert" {
 			printPermalink(w, r.permalink())
 		}
 	}

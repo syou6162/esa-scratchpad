@@ -1,6 +1,6 @@
 ---
 name: writing-scratchpad
-description: esa.ioのラクガキ帳でメモの一覧表示・取得・投稿・編集・削除、パーマリンクの取得、記事のタイトル変更・タグ管理・編集履歴の確認・過去の版への復元を行うためのesa-scratchpad CLIの使い方とフォーマット制約・品質ガイドライン。
+description: esa.ioのラクガキ帳でメモの一覧表示・取得・投稿・編集・削除、識別行による定期メモの作成・更新、パーマリンクの取得、記事のタイトル変更・タグ管理・編集履歴の確認・過去の版への復元を行うためのesa-scratchpad CLIの使い方とフォーマット制約・品質ガイドライン。
 ---
 
 ## 前提
@@ -42,7 +42,7 @@ description: esa.ioのラクガキ帳でメモの一覧表示・取得・投稿�
 
 ## CLIコマンド
 
-`add`、`edit`、`delete`、`rename`、`rollback` には毎回 `--change-reason` を付け、依頼に基づいて変更が必要な理由を一文で書く。理由はそのままesaの編集履歴に残るため、認証情報を含めない。タグ操作には指定しない。
+`add`、`upsert`、`edit`、`delete`、`rename`、`rollback` には毎回 `--change-reason` を付け、依頼に基づいて変更が必要な理由を一文で書く。理由はそのままesaの編集履歴に残るため、認証情報を含めない。タグ操作には指定しない。
 
 ```bash
 # 一覧の first_line から候補を選び、同じ日の timestamp_id で本文を確認
@@ -70,6 +70,21 @@ esa-scratchpad rename --name "新しいタイトル" --change-reason "日報の�
 - `list` の `entries` は新しい順。`display_time` は分単位なので、対象の特定には12桁の `timestamp_id` を先頭の0も含めて使う。`get` の `text` は時刻アンカーを除いたMarkdown本文で、画像も含む
 - 日付を使うコマンドでは、日付も記事番号も省略するとJSTの今日が対象。日付での読み取りは保存済みの記事番号を優先し、番号がなければ検索する。`list` と `get` は書き込みロックを取得せず、状態ファイルを変更しない
 - `entries: []` はメモがない記事、`text: ""` は本文が空のメモを示す。記事やIDが見つからない場合はエラーになる。対象を確認できないまま編集・削除しない
+
+## 定期メモの作成・更新
+
+同じ日に同じメモを繰り返し更新する依頼では `upsert` を使う。対象メモだけに含まれる識別行を決め、再実行時も日付、カテゴリプレフィックス、識別行を変えない。たとえば、Omiの会話ごとにメモを作る場合はフルUUIDを含む行を使う。
+
+```bash
+# daily-report.md に「記録ID: daily-report」という行を1回だけ含める
+esa-scratchpad upsert --date 2026-05-18 --match-line '記録ID: daily-report' \
+  --text-file daily-report.md --change-reason "最新の注文数を反映するため" --json
+```
+
+- `--match-line` は必須。空文字列、前後の空白、改行は使えない。`--text` または `--text-file` で渡す本文に識別行を1回だけ含める。CLIは自動で付加しない。改行をLFに揃え、行単位で大文字・小文字を区別して完全一致を調べる
+- 一致行がなければ記事やメモを作成する。1件ならそのメモの本文全体を置き換える。既存画像のMarkdownや人が加えた編集も消えるため、置換してよい内容を確認し、残す内容も本文に含める。`--image`、`-p` は使えない。`-t` は新規追加時の候補で、更新時は既存IDが維持される
+- 一致行が複数あれば同一メモ内でもエラーになる。`add` で重複を増やさず、`list` と `get` で対象を確認する
+- 成功時は `action` が `upsert` で、`operation` が `created` (追加)、`updated` (更新)、`unchanged` (同じ本文のため書き込みなし) のいずれかになる
 
 ## 記事の編集履歴の調査
 
@@ -131,11 +146,11 @@ esa-scratchpad remove-tag -p 12345 --tag 卓球 --json
 
 ## 投稿・編集後の確認と報告
 
-`add` や `edit` が成功したら、結果の `post_number` と `timestamp_id` を使って必ず `get` で本文を確認する。IDが重複すると `add` は別のIDを割り当てるため、次の例の値は実際の戻り値に置き換える。
+`add`、`upsert`、`edit` が成功したら、結果の `post_number` と `timestamp_id` を使って必ず `get` で本文を確認する。新規追加時にIDが重複すると別のIDが割り当てられるため、次の例の値は実際の戻り値に置き換える。
 
 ```bash
 esa-scratchpad get --post-number 12345 --timestamp 185700000000 --json
 ```
 
 - `--post-number` (`-p`) は `list`、`get`、`list-revisions`、`get-revision`、`list-tags`、`add-tag`、`remove-tag` で使え、`rollback` では必須。`--date` とは併用しない。検索を経由しないので投稿直後も確認できる。現在の記事のカテゴリは `<カテゴリプレフィックス>/YYYY/MM/DD` に限られるため、投稿時に `--category-prefix` を変更した場合は同じ値を指定する
-- 成功時の `revision_number` は記事全体のリビジョン番号。ユーザーには `add`、`edit`、`get` の `entry_url` または `list` の対象メモの `entry_url` をパーマリンクとして報告する。`delete` と `rename` には `entry_url` がないため、記事へのリンクは `post_url` を使う
+- 成功時の `revision_number` は記事全体のリビジョン番号。ユーザーには `add`、`upsert`、`edit`、`get` の `entry_url` または `list` の対象メモの `entry_url` をパーマリンクとして報告する。`delete` と `rename` には `entry_url` がないため、記事へのリンクは `post_url` を使う
