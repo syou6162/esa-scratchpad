@@ -94,7 +94,7 @@ type options struct {
 	tag, changeReason, matchLine     string
 	revision, page, perPage          string
 	expectedRevision                 string
-	images                           []string
+	attachments                      []attachment
 	json                             bool
 	flags                            *pflag.FlagSet
 }
@@ -132,7 +132,8 @@ func parseOptions(args []string, stdout io.Writer) (options, error) {
 		if o.action == "upsert" {
 			fs.StringVar(&o.matchLine, "match-line", "", "本文に1行だけ含める識別行 (必須、完全一致でメモ全体を置換)")
 		} else {
-			fs.StringArrayVar(&o.images, "image", nil, "添付する画像のパス (複数回指定可、editで画像のみ指定すると既存の本文に追記)")
+			fs.StringArray("image", nil, "添付する画像のパス (複数回指定可、editでテキストを省略すると既存の本文に追記)")
+			fs.StringArray("video", nil, "添付する動画のパス (複数回指定可、editでテキストを省略すると既存の本文に追記)")
 		}
 	case "delete":
 		// 対象記事とタイムスタンプは共通のオプションで指定する。
@@ -174,11 +175,27 @@ func parseOptions(args []string, stdout io.Writer) (options, error) {
 			}
 		}
 	}
+	counts := map[attachmentKind]int{}
 	err := fs.ParseAll(args[1:], func(f *pflag.Flag, value string) error {
-		if f.Changed && f.Name != "image" {
+		if f.Changed && f.Name != "image" && f.Name != "video" {
 			return fmt.Errorf("--%s は複数回指定できません", f.Name)
 		}
-		return fs.Set(f.Name, value)
+		if err := fs.Set(f.Name, value); err != nil {
+			return err
+		}
+		// 画像・動画が混在しても、コマンドラインの指定順を保つ。
+		var kind attachmentKind
+		switch f.Name {
+		case "image":
+			kind = imageAttachment
+		case "video":
+			kind = videoAttachment
+		default:
+			return nil
+		}
+		counts[kind]++
+		o.attachments = append(o.attachments, attachment{path: value, kind: kind, number: counts[kind]})
+		return nil
 	})
 	if err != nil {
 		return o, err
