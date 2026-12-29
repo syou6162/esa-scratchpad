@@ -10,12 +10,6 @@ import (
 	"testing"
 )
 
-func editablePost(body string, tags ...string) map[string]any {
-	post := dailyPost(body, tags...)
-	post["updated_by"] = map[string]any{"screen_name": "editor", "name": "表示名"}
-	return post
-}
-
 func TestEntryUpdateByNumber(t *testing.T) {
 	api := setupCLI(t)
 	dir, err := stateDir()
@@ -28,7 +22,7 @@ func TestEntryUpdateByNumber(t *testing.T) {
 		t.Fatal(err)
 	}
 	const id = "000001000000"
-	api.post = editablePost(entryBlock(id, "旧メモ"), "手動")
+	api.post = dailyPost(entryBlock(id, "旧メモ"), "手動")
 	api.post["category"], api.post["wip"] = "別の帳面/2024/02/29", true
 	args := []string{"-c", "別の帳面", "--post-number", "729", "--timestamp", id, "--json"}
 	for _, step := range []struct {
@@ -77,7 +71,7 @@ func TestEntryUpdateRejectsTarget(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			api := setupCLI(t)
 			if tc.body != "" {
-				api.post = editablePost(tc.body)
+				api.post = dailyPost(tc.body)
 				api.post["category"], api.post["revision_number"] = tc.path, tc.rev
 			}
 			checkJSONError(t, tc.want, 0, "edit", "-p729", "-t", entryID, "--expected-revision=1", "--text", "修正")
@@ -98,16 +92,16 @@ func TestEntryUpdateResponse(t *testing.T) {
 		{`{"number":729}`, "再送せず"},
 		{`{"number":729`, "再送せず"},
 	} {
-		*api = fakeESA{post: editablePost(entryBlock(entryID, "記録")), updateBody: tc.response}
+		*api = fakeESA{post: dailyPost(entryBlock(entryID, "記録")), updateBody: tc.response}
 		checkJSONError(t, tc.want, 0, args...)
 		api.wantRequests(t, getRequest, updateRequest)
 	}
-	*api = fakeESA{post: editablePost(entryBlock(entryID, "記録")), writeStatus: 429}
+	*api = fakeESA{post: dailyPost(entryBlock(entryID, "記録")), writeStatus: 429}
 	checkJSONError(t, "rate limit exceeded", 0, args...)
 	api.wantRequests(t, getRequest, updateRequest)
 
 	// 版の指定がない場合でも、別端末による更新の可能性は警告する。
-	*api = fakeESA{post: editablePost(entryBlock(entryID, "記録")), updateBody: `{"number":729,"revision_number":3,"url":"` + testURL + `"}`}
+	*api = fakeESA{post: dailyPost(entryBlock(entryID, "記録")), updateBody: `{"number":729,"revision_number":3,"url":"` + testURL + `"}`}
 	out, warning := invoke(t, 0, "edit", "-p729", "-t", entryID, "--text", "更新", "--json")
 	api.wantRequests(t, getRequest, updateRequest)
 	if !json.Valid([]byte(out)) || !strings.Contains(warning, "本文") || !strings.Contains(warning, "1 から 3") || !strings.Contains(warning, "再送せず") {
@@ -118,7 +112,7 @@ func TestEntryUpdateResponse(t *testing.T) {
 func TestEntryUpdateLostResponse(t *testing.T) {
 	api := setupCLI(t)
 	http.DefaultTransport = losePatchResponse{api}
-	api.post = editablePost(entryBlock(entryID, "記録"))
+	api.post = dailyPost(entryBlock(entryID, "記録"))
 	checkJSONError(t, "list-revisions -p 729", 0, "delete", "-p729", "-t", entryID)
 	api.wantRequests(t, getRequest, updateRequest)
 	if api.post["body_md"] != "" || api.post["revision_number"] != 2 {
@@ -128,7 +122,7 @@ func TestEntryUpdateLostResponse(t *testing.T) {
 
 func TestEntryUpdateNeedsOriginalRevision(t *testing.T) {
 	api := setupCLI(t)
-	api.post = editablePost(entryBlock(entryID, "記録"))
+	api.post = dailyPost(entryBlock(entryID, "記録"))
 	for _, rev := range []int{0, -1} {
 		api.post["revision_number"] = rev
 		checkJSONError(t, "リビジョン", 0, "delete", "-p729", "-t", entryID)
@@ -140,27 +134,64 @@ func TestEntryUpdateNeedsOriginalRevision(t *testing.T) {
 }
 
 func TestEntryUpdateConcurrentMerge(t *testing.T) {
-	// メモAの削除直前にブラウザからメモBを更新。マージの基準が欠けると
-	// 後勝ちでメモBが旧版に戻るという、esaの2通りの応答を再現する。
-	api := setupCLI(t)
-	a := entryBlock(entryID, "削除予定")
-	b := entryBlock("130000000000", "古い内容")
-	changedB := entryBlock("130000000000", "別端末の修正")
-	before := a + "\n\n" + b
-	api.post = editablePost(before)
-	api.post["revision_number"] = 9
-	api.mergeBody = func(body string, original map[string]any) string {
-		api.post["revision_number"] = 10
-		api.post["body_md"] = a + "\n\n" + changedB
-		want := map[string]any{"body_md": before, "number": float64(9), "user": "editor"}
-		if body == b && reflect.DeepEqual(original, want) {
-			return changedB
-		}
-		return body
+	// 手動で15時、18時、12時の順に並べた記事。CLIが12時を更新または19時を
+	// 追加する間に、別端末が15時のメモを編集する。順序・改行・空行も保持する。
+	const target, newID = "120000000000", "190000000000"
+	const gap = "\r\n\r\n"
+	block := func(id, text string) string {
+		return strings.ReplaceAll(entryBlock(id, text), "\n", "\r\n")
 	}
-	out, warning := invoke(t, 0, "delete", "-p729", "-t", entryID, "--expected-revision=9", "--json")
-	api.wantRequests(t, getRequest, updateRequest)
-	if api.post["body_md"] != changedB || !strings.Contains(out, `"revision_number": 11`) || !strings.Contains(warning, "9 から 11") {
-		t.Fatalf("out=%s warning=%s post=%v patch=%v", out, warning, api.post, api.lastWrite)
+	other := block("150000000000", "古い内容\n続き") + "\r\n" + gap + block("180000000000", "そのまま")
+	before := other + gap + block(target, "日次集計\n変更前")
+	remoteEdit := func(body string) string {
+		return strings.Replace(body, "古い内容", "別端末の修正", 1)
+	}
+	byDay := []string{searchRequest, getRequest, updateRequest}
+	byNumber := []string{getRequest, updateRequest}
+	for _, tc := range []struct {
+		name     string
+		args     []string
+		body     string // CLIが送信する本文
+		requests []string
+	}{
+		{"delete by number", []string{"delete", "-p729", "-t", target, "--expected-revision=9"}, other, byNumber},
+		{"add", []string{"add", "-d", day, "-t", newID, "--text", "追加"}, block(newID, "追加") + gap + before, byDay},
+		{"edit", []string{"edit", "-d", day, "-t", target, "--text", "変更後"}, other + gap + block(target, "変更後"), byDay},
+		{"delete", []string{"delete", "-d", day, "-t", target}, other, byDay},
+		{"upsert insert", []string{"upsert", "-d", day, "-t", newID, "--match-line", "別集計", "--text", "別集計"}, block(newID, "別集計") + gap + before, byDay},
+		{"upsert update", []string{"upsert", "-d", day, "-t", newID, "--match-line", "日次集計", "--text", "日次集計\n変更後"}, other + gap + block(target, "日次集計\n変更後"), byDay},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			api := setupCLI(t)
+			api.post = dailyPost(before, "月曜日")
+			api.post["revision_number"] = 9
+			api.mergeBody = func(body string, original map[string]any) string {
+				api.post["revision_number"] = 10
+				api.post["body_md"] = remoteEdit(before)
+				want := map[string]any{"body_md": before, "number": float64(9), "user": "editor"}
+				if !reflect.DeepEqual(original, want) {
+					t.Errorf("original_revision=%v, want %v", original, want)
+					return body
+				}
+				return remoteEdit(body)
+			}
+			out, warning := invoke(t, 0, append(tc.args, "--json")...)
+			api.wantRequests(t, tc.requests...)
+			if api.lastWrite["body_md"] != tc.body || api.post["body_md"] != remoteEdit(tc.body) ||
+				!strings.Contains(out, `"revision_number": 11`) || !strings.Contains(warning, "9 から 11") {
+				t.Fatalf("out=%s warning=%s post=%v patch=%v", out, warning, api.post, api.lastWrite)
+			}
+		})
+		t.Run(tc.name+" overlap", func(t *testing.T) {
+			api := setupCLI(t)
+			api.post = dailyPost(before, "月曜日")
+			api.post["revision_number"] = 9
+			api.updateBody = `{"number":729,"revision_number":11,"overlapped":true}`
+			_, stderr := invoke(t, 1, append(tc.args, "--json")...)
+			api.wantRequests(t, tc.requests...)
+			if !json.Valid([]byte(stderr)) || !strings.Contains(stderr, "競合") || !strings.Contains(stderr, "再送せず") || !strings.Contains(stderr, "list-revisions") {
+				t.Fatal(stderr)
+			}
+		})
 	}
 }

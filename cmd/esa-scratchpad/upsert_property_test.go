@@ -27,6 +27,7 @@ func TestUpsertSequenceProperty(t *testing.T) {
 		initial := entryBlock(entryID, "手動のメモ\n記録ID: A12")
 		*api = fakeESA{post: dailyPost(initial, "月曜日")}
 		blocks := []string{initial}
+		body := initial
 		slots := map[string]int{}
 		revision := 1
 		steps := rapid.IntRange(2, 7).Draw(t, "steps")
@@ -56,7 +57,7 @@ func TestUpsertSequenceProperty(t *testing.T) {
 				requests = append(requests, updateRequest)
 			}
 
-			api.requests = nil
+			api.requests, api.lastWrite = nil, nil
 			args := []string{"upsert", "-d", day, "-t", entryID, "--match-line", key, "--text", text, "--json"}
 			var out, stderr strings.Builder
 			code := run(args, &out, &stderr)
@@ -72,10 +73,16 @@ func TestUpsertSequenceProperty(t *testing.T) {
 				t.Fatalf("%v: exit=%d stdout=%s stderr=%s requests=%v, want %s ID=%s revision=%d requests=%v",
 					args, code, out.String(), stderr.String(), api.requests, operation, id, revision, requests)
 			}
+			if operation != "unchanged" {
+				checkDailyEntryPatch(t, api.lastWrite, body, revision-1)
+			} else if api.lastWrite != nil {
+				t.Fatalf("unchanged upsert wrote %v", api.lastWrite)
+			}
 			newestFirst := slices.Clone(blocks)
 			slices.Reverse(newestFirst)
-			if want := strings.Join(newestFirst, "\n\n"); api.post["body_md"] != want {
-				t.Fatalf("step %d: body=%q, want %q", step, api.post["body_md"], want)
+			body = strings.Join(newestFirst, "\n\n")
+			if api.post["body_md"] != body {
+				t.Fatalf("step %d: body=%q, want %q", step, api.post["body_md"], body)
 			}
 		}
 	})

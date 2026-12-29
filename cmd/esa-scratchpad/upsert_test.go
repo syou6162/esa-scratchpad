@@ -70,7 +70,7 @@ func TestUpsertExactLine(t *testing.T) {
 			t.Fatalf("stdout=%s stderr=%q", out, stderr)
 		}
 		if api.post["body_md"] != entryBlock(id, body)+"\n\n"+first || api.post["name"] != "残すタイトル" ||
-			!reflect.DeepEqual(api.post["tags"], []any{"記録", "月曜日"}) {
+			!reflect.DeepEqual(api.post["tags"], []string{"記録", "月曜日"}) {
 			t.Fatalf("post=%v", api.post)
 		}
 	}
@@ -139,4 +139,39 @@ func TestUpsertAmbiguousOrMalformed(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestUpsertMergedTarget(t *testing.T) {
+	const key = "日次集計"
+	const otherID = "110000000000"
+	for _, tc := range []struct{ name, merged string }{
+		{"two entries", entryBlock("153000123457", key) + "\n\n" + entryBlock(otherID, key)},
+		{"different entry", entryBlock(otherID, key)},
+		{"missing", entryBlock(entryID, "手動")},
+		{"malformed", "読み取れない本文"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			api := setupCLI(t)
+			api.post = dailyPost(entryBlock(entryID, "手動"), "月曜日")
+			api.mergeBody = func(string, map[string]any) string {
+				api.post["revision_number"] = 2
+				return tc.merged
+			}
+			checkJSONError(t, "再送せず", 0, "upsert", "-d", day, "-t", entryID, "--match-line", key, "--text", key)
+			api.wantRequests(t, searchRequest, getRequest, updateRequest)
+		})
+	}
+}
+
+func TestUpsertUnchangedWithoutMergeBase(t *testing.T) {
+	api := setupCLI(t)
+	api.post = dailyPost(entryBlock(entryID, "集計\n記録ID: A"), "月曜日")
+	delete(api.post, "updated_by")
+	args := []string{"upsert", "-d", day, "--match-line", "記録ID: A", "--text"}
+	out, _ := invoke(t, 0, append(args, "集計\n記録ID: A", "--json")...)
+	if !strings.Contains(out, `"operation": "unchanged"`) {
+		t.Fatal(out)
+	}
+	checkJSONError(t, "更新者", 0, append(args, "再集計\n記録ID: A")...)
+	api.wantRequests(t, searchRequest, getRequest, getRequest)
 }

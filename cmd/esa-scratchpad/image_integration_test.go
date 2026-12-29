@@ -195,7 +195,7 @@ func TestImageEditByPostNumber(t *testing.T) {
 		api, args := setup(t)
 		invoke(t, 0, args...)
 		api.wantRequests(t, getRequest, "policy a.png", "upload a.png", getRequest, updateRequest)
-		body := entryBlock(entryID, "元の本文\n\n![画像1](https://images.esa.io/uploads/a.png)") + other
+		body := strings.ReplaceAll(entryBlock(entryID, "元の本文\n\n![画像1](https://images.esa.io/uploads/a.png)")+other, "\n", "\r\n")
 		want := map[string]any{
 			"body_md": body, "message": "エントリ修正",
 			"original_revision": map[string]any{"body_md": original, "number": float64(9), "user": "editor"},
@@ -277,7 +277,7 @@ func TestRejectHTTPUploadClosesBody(t *testing.T) {
 func TestImageFailureDoesNotWrite(t *testing.T) {
 	before := entryBlock(entryID, "元の本文")
 	for _, name := range []string{
-		"missing ID", "duplicate ID", "broken post", "empty name", "policy", "bad URL",
+		"missing ID", "duplicate ID", "broken post", "empty name", "missing updater", "missing revision", "policy", "bad URL",
 		"insecure endpoint", "insecure URL", "redirect", "second upload", "concurrent edit",
 		"revision", "tags", "category", "post deleted", "concurrent creation", "search failed",
 	} {
@@ -296,6 +296,15 @@ func TestImageFailureDoesNotWrite(t *testing.T) {
 				requests = requests[:1]
 			case "broken post":
 				api.post = dailyPost("手書き")
+				requests = requests[:1]
+			case "missing updater":
+				delete(api.post, "updated_by")
+				wantError = "更新者"
+				requests = requests[:1]
+			case "missing revision":
+				args[0] = "add"
+				delete(api.post, "revision_number")
+				wantError = "リビジョン"
 				requests = requests[:1]
 			case "empty name":
 				args[0], api.post = "add", nil

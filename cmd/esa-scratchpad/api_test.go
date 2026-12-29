@@ -141,7 +141,7 @@ func (api *fakeESA) RoundTrip(r *http.Request) (*http.Response, error) {
 		}
 		if status < 300 {
 			if request == createRequest {
-				api.post = map[string]any{"number": 729, "url": testURL}
+				api.post = map[string]any{"number": 729, "url": testURL, "updated_by": map[string]any{"screen_name": "editor"}}
 			}
 			if api.post == nil {
 				return nil, errors.New("update without existing post")
