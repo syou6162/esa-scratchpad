@@ -52,6 +52,10 @@ esa-scratchpad add --text "メモ内容" --change-reason "打ち合わせの決�
 esa-scratchpad add --text "メモ内容" --date 2026-05-18 --timestamp 185700000000 \
   --change-reason "当日記録し忘れた調査結果を補うため" --json
 
+# 別端末で作成した直後は、その出力の post_number と revision_number を使って追記
+esa-scratchpad add -p "$post_number" --expected-revision "$revision_number" \
+  --text "追加の調査結果" --change-reason "調査の続きを同じ記事に記録するため" --json
+
 # 日別記事全体を取得。タイトル変更を依頼された場合は確認した post_number と revision_number を使う
 esa-scratchpad get-post --date 2026-05-18 --json
 esa-scratchpad rename -p "$post_number" --expected-revision "$revision_number" --name "$title" \
@@ -61,6 +65,9 @@ esa-scratchpad rename -p "$post_number" --expected-revision "$revision_number" -
 - `list` の `entries` は新しい順。`display_time` は分単位なので、対象の特定には12桁の `timestamp_id` を先頭の0も含めて使う。`get` の `text` は時刻アンカーを除いたMarkdown本文で、画像も含む
 - `get-post` の `body` は時刻アンカーを含む最新のMarkdown全文。メモに分割せず、同じ版の `title`、`category`、`tags`、`wip` も返す
 - 日付を使うコマンドでは、日付も記事番号も省略するとJSTの今日が対象。日付での読み取りは保存済みの記事番号を優先し、番号がなければ検索する。`list`、`get`、`get-post` は書き込みロックを取得せず、状態ファイルを変更しない
+- 別端末から既存記事へ `add`・`upsert` する場合は、同じチームとカテゴリプレフィックスで `-p` を使う。ロック取得後に記事を直接取得するので検索への反映を待たずに済む。`posts.json` を読み書きせず、曜日を含めタグは変更しない。記事がない場合やカテゴリが違う場合は停止し、日付指定で新規作成し直さない
+- `-p` で追記しても、その端末に記事番号は記録されない。同じ記事には引き続き同じ `-p` を使う。検索反映前に日付指定や指定なしに戻すと、同じ日の記事をもう1件作るおそれがある
+- `add`・`upsert` で `-p` と併用できる `--expected-revision` は、ロック取得後に読み取った版と照合する。版が違えば画像送信や変更有無の判定より前に止まる。版番号だけを差し替えず、同じ記事番号で `get-post` を実行して内容を確認し直す。保存時の版は保証されず、照合後の別端末の編集もesaの3-wayマージで一緒に保存される場合がある
 - `entries: []` はメモがない記事、`text: ""` は本文が空のメモを示す。記事やIDが見つからない場合はエラーになる。対象を確認できないまま編集・削除しない
 
 ## メモの編集・削除
@@ -93,7 +100,7 @@ esa-scratchpad delete -p "$post_number" -t "$timestamp_id" --expected-revision "
 
 ## 定期メモの作成・更新
 
-同じ日に同じメモを繰り返し更新する依頼では `upsert` を使う。対象メモだけに含まれる識別行を決め、再実行時も日付、カテゴリプレフィックス、識別行を変えない。たとえば、Omiの会話ごとにメモを作る場合はフルUUIDを含む行を使う。
+同じ日に同じメモを繰り返し更新する依頼では `upsert` を使う。対象メモだけに含まれる識別行を決め、再実行時も記事番号または日付、カテゴリプレフィックス、識別行を変えない。たとえば、Omiの会話ごとにメモを作る場合はフルUUIDを含む行を使う。
 
 ```bash
 # daily-report.md に「記録ID: daily-report」という行を1回だけ含める
@@ -102,7 +109,7 @@ esa-scratchpad upsert --date 2026-05-18 --match-line '記録ID: daily-report' \
 ```
 
 - `--match-line` は必須。空文字列、前後の空白、改行は使えない。`--text` または `--text-file` で渡す本文に識別行を1回だけ含める。CLIは自動で付加しない。改行をLFに揃え、行単位で大文字・小文字を区別して完全一致を調べる
-- 一致行がなければ記事やメモを作成する。1件ならそのメモの本文全体を置き換える。既存画像のMarkdownや人が加えた編集も消えるため、置換してよい内容を確認し、残す内容も本文に含める。`--image`、`-p` は使えない。`-t` は新規追加時の候補で、更新時は既存IDが維持される
+- 一致行がなければメモを追加する。記事の新規作成は `-p` を省略した場合に限る。1件ならそのメモの本文全体を置き換える。既存画像のMarkdownや人が加えた編集も消えるため、置換してよい内容を確認し、残す内容も本文に含める。`--image` は使えない。`-t` は新規追加時の候補で、更新時は既存IDが維持される
 - 一致行が複数あれば同一メモ内でもエラーになる。`add` で重複を増やさず、`list` と `get` で対象を確認する
 - 更新後に識別行とIDからメモを一意に確認できない場合もエラーになる。別端末との同時編集で重複が保存された可能性があるため、再送せず `get-post` と `list-revisions` で確認する
 - 成功時は `action` が `upsert` で、`operation` が `created` (追加)、`updated` (更新)、`unchanged` (同じ本文のため書き込みなし) のいずれかになる
@@ -179,7 +186,7 @@ esa-scratchpad remove-tag -p "$post_number" --expected-revision "$revision_numbe
 - 作成結果が不明な場合は、記事とメモの有無を確認する。作成済みの警告が出たら再送しない
 - `add`、`upsert`、`edit`、`delete` で既存記事の本文を更新するときは、日付や記事番号の指定にかかわらず、CLIがesaの3-wayマージ用に取得時の全文・版番号・最終更新者を送る。版番号や最終更新者を取得できない場合は画像送信・更新前に止まる
 - マージが競合した場合は終了コード1でも競合を含む本文が保存されている可能性がある。成功時も標準エラー出力を確認する。競合や版が飛んだ警告が出た場合、または更新結果が不明な場合は再送せず、同じ記事番号で `get-post` と `list-revisions` を実行して本文と履歴を確認する
-- 日付指定や日付省略で既存記事の本文を更新するときは、取得できたタグ配列に曜日がない場合だけ曜日を補う。その際はタグ配列全体を送るため、別端末で同時に変更したタグが失われることがある。警告が出たらタグの変更履歴も確認する
+- 記事番号を指定せずに既存記事の本文を更新するときは、取得できたタグ配列に曜日がない場合だけ曜日を補う。その際はタグ配列全体を送るため、別端末で同時に変更したタグが失われることがある。警告が出たらタグの変更履歴も確認する
 
 ## 投稿・編集後の確認と報告
 
@@ -189,5 +196,5 @@ esa-scratchpad remove-tag -p "$post_number" --expected-revision "$revision_numbe
 esa-scratchpad get --post-number 12345 --timestamp 185700000000 --json
 ```
 
-- `--post-number` (`-p`) は `list`、`get`、`get-post`、`edit`、`delete`、`rename`、`list-revisions`、`get-revision`、`list-tags`、`add-tag`、`remove-tag` で使え、`rollback` では必須。`--date` とは併用しない。検索を経由しないので投稿直後も確認できる。現在の記事のカテゴリは `<カテゴリプレフィックス>/YYYY/MM/DD` に限られるため、投稿時に `--category-prefix` を変更した場合は同じ値を指定する
+- `--post-number` (`-p`) は記事を扱う全コマンドで使え、`rollback` では必須。`--date` とは併用しない。検索を経由しないので投稿直後も確認できる。現在の記事のカテゴリは `<カテゴリプレフィックス>/YYYY/MM/DD` に限られるため、投稿時に `--category-prefix` を変更した場合は同じ値を指定する
 - 成功時の `revision_number` は記事全体のリビジョン番号。ユーザーには `add`、`upsert`、`edit`、`get` の `entry_url` または `list` の対象メモの `entry_url` をパーマリンクとして報告する。`delete` や `get-post`、タイトル・タグ変更の報告には記事の `post_url` を使う

@@ -193,6 +193,9 @@ func TestConcurrentRollbackAfterTag(t *testing.T) {
 
 func TestConcurrentPostUpdatesAfterTag(t *testing.T) {
 	for _, args := range [][]string{
+		{"add", "--text", "追記"},
+		// 本文が同一でも、ロックを待っている間に版が進んだら unchanged を返さない。
+		{"upsert", "--match-line", "記録", "--text", "記録"},
 		{"edit", "-t", entryID, "--text", "修正"},
 		{"delete", "-t", entryID},
 		{"rename", "--name", "新しいタイトル"},

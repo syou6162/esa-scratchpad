@@ -104,7 +104,7 @@ func TestUpsertInvalidInput(t *testing.T) {
 		{"upsert", "--match-line", "--json", "--text", "定例"},
 		{"upsert", "--match-line=A", "--match-line=B", "--text", "A"},
 		{"upsert", "--match-line=A", "--image", "a.png", "--text", "A"},
-		{"upsert", "--match-line=A", "-p729", "--text", "A"},
+		{"upsert", "--match-line=A", "--expected-revision=1", "--text", "A"},
 		{"add", "--match-line=A", "--text", "A"},
 		{"edit", "--match-line=A", "--text", "A", "-t", entryID},
 	} {

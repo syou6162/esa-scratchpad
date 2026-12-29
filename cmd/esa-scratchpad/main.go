@@ -142,11 +142,11 @@ func parseOptions(args []string, stdout io.Writer) (options, error) {
 		return o, fmt.Errorf("不明なコマンド: %s", o.action)
 	}
 	switch o.action {
-	case "edit", "delete", "rename", "add-tag", "remove-tag":
+	case "add", "upsert", "edit", "delete", "rename", "add-tag", "remove-tag":
 		fs.StringVar(&o.expectedRevision, "expected-revision", "", "確認済みの最新リビジョン番号 (--post-number と併用)")
 		fallthrough
 	case "list", "get", "get-post", "list-tags", "list-revisions", "get-revision":
-		fs.StringVarP(&o.postNumber, "post-number", "p", "", "記事番号 (--date と併用不可)")
+		fs.StringVarP(&o.postNumber, "post-number", "p", "", "既存の日別記事の番号 (新規作成せず、--date と併用不可)")
 	}
 	switch o.action {
 	case "add", "upsert", "edit", "delete", "rename", "rollback":

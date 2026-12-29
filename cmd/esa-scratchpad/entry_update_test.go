@@ -11,14 +11,26 @@ import (
 )
 
 func TestEntryUpdateByNumber(t *testing.T) {
+	for _, tc := range []struct{ name, index string }{
+		{"broken index", "{"},
+		{"different post", `{"demo":{"別の帳面/2024/02/29":{"number":728}}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			checkEntryUpdateByNumber(t, tc.index)
+		})
+	}
+}
+
+func checkEntryUpdateByNumber(t *testing.T, index string) {
+	t.Helper()
 	api := setupCLI(t)
 	dir, err := stateDir()
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 番号指定では壊れた日付インデックスも参照・修復しない。
+	// 番号指定では日付インデックスを参照・修復しない。
 	path := filepath.Join(dir, "posts.json")
-	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(index), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	const id = "000001000000"
@@ -32,14 +44,22 @@ func TestEntryUpdateByNumber(t *testing.T) {
 	}{
 		{[]string{"edit", "--expected-revision", "1", "--text", "修正後", "--change-reason", "内容訂正"}, entryBlock(id, "修正後"), "エントリ修正: 内容訂正", 2},
 		{[]string{"delete", "--expected-revision=2", "--change-reason", "重複"}, "", "エントリ削除: 重複", 3},
+		{[]string{"add", "--text", "集計\n途中"}, entryBlock(id, "集計\n途中"), "エントリ追加", 4},
+		{[]string{"upsert", "--match-line", "集計", "--text", "集計\n確定"}, entryBlock(id, "集計\n確定"), "エントリ修正", 5},
 	} {
 		api.requests = nil
 		before := api.post["body_md"]
 		out, stderr := invoke(t, 0, append(step.args, args...)...)
 		api.wantRequests(t, getRequest, updateRequest)
 		want := map[string]any{"action": step.args[0], "success": true, "timestamp_id": id, "post_number": float64(729), "revision_number": float64(step.revision), "post_url": testURL}
-		if step.args[0] == "edit" {
+		if step.args[0] != "delete" {
 			want["entry_url"] = testURL + "#" + id
+		}
+		if step.args[0] == "upsert" {
+			want["operation"] = "updated"
+		}
+		if data, err := os.ReadFile(path); err != nil || string(data) != index {
+			t.Fatalf("%v: unexpected posts.json: %q, %v", step.args, data, err)
 		}
 		original := map[string]any{"body_md": before, "number": float64(step.revision - 1), "user": "editor"}
 		var got map[string]any
@@ -48,9 +68,6 @@ func TestEntryUpdateByNumber(t *testing.T) {
 			api.post["wip"] != true || api.post["name"] != "既存のメモ" || api.post["body_md"] != step.body {
 			t.Fatalf("%v: stdout=%s stderr=%s patch=%v post=%v", step.args, out, stderr, api.lastWrite, api.post)
 		}
-	}
-	if data, err := os.ReadFile(path); err != nil || string(data) != "{" {
-		t.Fatalf("unexpected index: %q, %v", data, err)
 	}
 }
 
@@ -76,6 +93,23 @@ func TestEntryUpdateRejectsTarget(t *testing.T) {
 			}
 			checkJSONError(t, tc.want, 0, "edit", "-p729", "-t", entryID, "--expected-revision=1", "--text", "修正")
 			checkJSONError(t, tc.want, 0, "delete", "-p729", "-t", entryID, "--expected-revision=1")
+			api.wantRequests(t, getRequest, getRequest)
+		})
+	}
+}
+
+// 日付指定では記事の作成もできる2コマンドでも、番号指定の失敗時は検索に戻らない。
+func TestEntryUpdateNoCreateByNumber(t *testing.T) {
+	for _, args := range [][]string{
+		{"add", "-p729", "--text", "追記"},
+		{"upsert", "-p729", "--match-line", "集計", "--text", "集計"},
+	} {
+		t.Run(args[0], func(t *testing.T) {
+			api := setupCLI(t)
+			checkJSONError(t, "取得", 0, args...)
+			api.post = dailyPost("")
+			api.post["category"] = category + "/別"
+			checkJSONError(t, "カテゴリ", 0, args...)
 			api.wantRequests(t, getRequest, getRequest)
 		})
 	}
@@ -155,6 +189,8 @@ func TestEntryUpdateConcurrentMerge(t *testing.T) {
 		requests []string
 	}{
 		{"delete by number", []string{"delete", "-p729", "-t", target, "--expected-revision=9"}, other, byNumber},
+		{"add by number", []string{"add", "-p729", "-t", newID, "--text", "追加"}, block(newID, "追加") + gap + before, byNumber},
+		{"upsert by number", []string{"upsert", "-p729", "--expected-revision=9", "--match-line", "日次集計", "--text", "日次集計\n変更後"}, other + gap + block(target, "日次集計\n変更後"), byNumber},
 		{"add", []string{"add", "-d", day, "-t", newID, "--text", "追加"}, block(newID, "追加") + gap + before, byDay},
 		{"edit", []string{"edit", "-d", day, "-t", target, "--text", "変更後"}, other + gap + block(target, "変更後"), byDay},
 		{"delete", []string{"delete", "-d", day, "-t", target}, other, byDay},
