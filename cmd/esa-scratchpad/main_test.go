@@ -28,7 +28,7 @@ func TestCLIHelp(t *testing.T) {
 		if out != top || stderr != "" {
 			t.Fatalf("help=%q stderr=%q, want --help output %q", out, stderr, top)
 		}
-		for _, command := range []string{"add", "edit", "delete", "rename", "list", "get"} {
+		for _, command := range []string{"add", "edit", "delete", "rename", "list", "get", "list-tags", "list-allowed-tags", "add-tag", "remove-tag"} {
 			if !strings.Contains(out, command) {
 				t.Errorf("missing %s in %q", command, out)
 			}
@@ -43,6 +43,10 @@ func TestCLIHelp(t *testing.T) {
 		{"rename", "-h", "--name"},
 		{"list", "-h", "--post-number"},
 		{"get", "--help", "--timestamp"},
+		{"list-tags", "-h", "--post-number"},
+		{"list-allowed-tags", "--help", "--json"},
+		{"add-tag", "-h", "--tag"},
+		{"remove-tag", "--help", "--tag"},
 	} {
 		t.Run(tc.command, func(t *testing.T) {
 			setupNoRequests(t)
@@ -71,6 +75,17 @@ func TestCLIUsageErrors(t *testing.T) {
 		"get conflicting targets": {"get", "-t", id, "-p", "729", "--date", day},
 		"post consumes flag":      {"list", "-p", "--json"},
 		"write by number":         {"edit", "-p", "729", "-t", id, "--text", "修正"},
+		"add missing tag":         {"add-tag", "-p", "729"},
+		"remove missing tag":      {"remove-tag"},
+		"duplicate tag":           {"add-tag", "--tag", "卓球", "--tag", "記録"},
+		"tag consumes flag":       {"remove-tag", "--tag", "--json"},
+		"wrong target flags":      {"remove-tag", "--tag", "卓球", "-p", "729", "-d", day},
+		"local list with post":    {"list-allowed-tags", "-p", "729"},
+		"local list with date":    {"list-allowed-tags", "-d", day},
+		"local list with prefix":  {"list-allowed-tags", "-c", "別"},
+		"tag on list":             {"list-tags", "--tag", "卓球"},
+		"tag on write":            {"add", "--tag", "卓球", "--text", "テスト"},
+		"tag with entry":          {"add-tag", "--tag", "卓球", "-t", id},
 		"unknown command":         {"unknown"},
 		"edit without ID":         {"edit", "--text", "メモ"},
 		"delete without ID":       {"delete"},

@@ -57,6 +57,9 @@ func (cmd command) read(ctx context.Context, cfg config) (result, error) {
 	if err != nil {
 		return result{}, err
 	}
+	if cmd.action == "list-tags" {
+		return result{post: post}, nil
+	}
 	entries, err := parseEntries(post)
 	if err != nil {
 		return result{}, err

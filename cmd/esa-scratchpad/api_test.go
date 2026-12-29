@@ -33,7 +33,7 @@ type fakeESA struct {
 	query                                string
 	newerChild                           bool
 	post, lastWrite                      map[string]any
-	searchBody                           string
+	searchBody, updateBody               string
 	searchReader                         io.Reader
 	searchStatus, getStatus, writeStatus int
 	remaining                            string
@@ -126,6 +126,9 @@ func (api *fakeESA) RoundTrip(r *http.Request) (*http.Response, error) {
 			maps.Copy(api.post, api.lastWrite)
 			rev, _ := api.post["revision_number"].(int)
 			api.post["revision_number"] = rev + 1
+		}
+		if request == updateRequest && status < 300 {
+			raw = api.updateBody
 		}
 		reply = api.post
 	default:

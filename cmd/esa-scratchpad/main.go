@@ -20,12 +20,16 @@ const usage = `esa.io ラクガキ帳 CLI ツール
 
 Usage: esa-scratchpad <command> [options]
 
-  list     エントリを新しい順に一覧表示
-  get      指定したエントリの本文を取得
-  add      エントリを投稿
-  edit     エントリを修正
-  delete   エントリを削除
-  rename   タイトルを変更
+  list               エントリを新しい順に一覧表示
+  get                指定したエントリの本文を取得
+  add                エントリを投稿
+  edit               エントリを修正
+  delete             エントリを削除
+  rename             タイトルを変更
+  list-tags          記事のタグを一覧表示
+  list-allowed-tags  追加・削除を許可したタグを一覧表示
+  add-tag            記事にタグを追加
+  remove-tag         記事からタグを削除
 
 各コマンドのオプションは esa-scratchpad <command> --help で確認できます。
 `
@@ -80,6 +84,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 type options struct {
 	action, date, prefix, timestamp  string
 	text, textFile, name, postNumber string
+	tag                              string
 	images                           []string
 	json                             bool
 	flags                            *pflag.FlagSet
@@ -89,11 +94,18 @@ func parseOptions(args []string, stdout io.Writer) (options, error) {
 	fs := pflag.NewFlagSet("esa-scratchpad "+args[0], pflag.ContinueOnError)
 	fs.SetOutput(stdout)
 	o := options{action: args[0], flags: fs}
-	fs.StringVarP(&o.date, "date", "d", "", "対象日付 (YYYY-MM-DD、デフォルトはJSTの今日)")
-	fs.StringVarP(&o.prefix, "category-prefix", "c", "", "カテゴリプレフィックス")
+	if o.action != "list-allowed-tags" {
+		fs.StringVarP(&o.date, "date", "d", "", "対象日付 (YYYY-MM-DD、デフォルトはJSTの今日)")
+		fs.StringVarP(&o.prefix, "category-prefix", "c", "", "カテゴリプレフィックス")
+	}
 	fs.BoolVar(&o.json, "json", false, "JSON形式で出力")
 	switch o.action {
-	case "list", "get":
+	case "list-allowed-tags":
+		// ローカル設定を表示するだけなので --json のみ。
+	case "add-tag", "remove-tag":
+		fs.StringVar(&o.tag, "tag", "", "タグ名 (必須)")
+		fallthrough
+	case "list", "get", "list-tags":
 		fs.StringVarP(&o.postNumber, "post-number", "p", "", "記事番号 (--date と併用不可)")
 	case "add", "edit":
 		fs.StringVar(&o.text, "text", "", "投稿テキスト")
@@ -122,7 +134,7 @@ func parseOptions(args []string, stdout io.Writer) (options, error) {
 		}
 		if arg != "-" && strings.HasPrefix(arg, "-") {
 			switch prev := args[i]; prev {
-			case "--text", "--text-file", "--image", "--name", "--date", "-d", "--category-prefix", "-c", "--timestamp", "-t", "--post-number", "-p":
+			case "--text", "--text-file", "--image", "--name", "--date", "-d", "--category-prefix", "-c", "--timestamp", "-t", "--post-number", "-p", "--tag":
 				return o, fmt.Errorf("%s の値が必要です", prev)
 			}
 		}
@@ -144,6 +156,9 @@ func parseOptions(args []string, stdout io.Writer) (options, error) {
 	}
 	if needsTimestamp && !fs.Changed("timestamp") {
 		return o, errors.New("--timestamp が必要です")
+	}
+	if (o.action == "add-tag" || o.action == "remove-tag") && !fs.Changed("tag") {
+		return o, errors.New("--tag が必要です")
 	}
 	if o.action == "rename" && !fs.Changed("name") {
 		return o, errors.New("--name が必要です")

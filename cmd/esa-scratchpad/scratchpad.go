@@ -14,14 +14,17 @@ import (
 )
 
 type result struct {
-	post      *esa.Post
-	timestamp scratchpad.TimestampID
-	message   string
-	entries   []entrySummary
-	text      string
+	allowedTags []allowedTag
+	changed     bool
+	post        *esa.Post
+	timestamp   scratchpad.TimestampID
+	message     string
+	entries     []entrySummary
+	text        string
 }
 
 type command struct {
+	tag        esa.Tag
 	action     string
 	date       time.Time
 	postNumber int
@@ -32,6 +35,10 @@ type command struct {
 }
 
 func (o options) execute(ctx context.Context, now time.Time, stderr io.Writer) (result, error) {
+	if o.action == "list-allowed-tags" {
+		tags, err := loadAllowedTags()
+		return result{allowedTags: tags}, err
+	}
 	cfg, err := loadConfig(stderr)
 	if err != nil {
 		return result{}, err
@@ -49,6 +56,8 @@ func (o options) execute(ctx context.Context, now time.Time, stderr io.Writer) (
 		cmd.text, err = o.readText()
 	case "rename":
 		err = validateTitle(o.name)
+	case "add-tag", "remove-tag":
+		cmd.tag, err = permittedTag(o.tag)
 	}
 	if err != nil {
 		return result{}, err
@@ -68,13 +77,14 @@ func (o options) execute(ctx context.Context, now time.Time, stderr io.Writer) (
 			return result{}, fmt.Errorf("日付の形式が不正です (YYYY-MM-DD): %w", err)
 		}
 	}
-	if cmd.action == "list" || cmd.action == "get" {
-		if o.flags.Changed("post-number") {
-			cmd.postNumber, err = parsePostNumber(o.postNumber)
-			if err != nil {
-				return result{}, err
-			}
+	if o.flags.Changed("post-number") {
+		cmd.postNumber, err = parsePostNumber(o.postNumber)
+		if err != nil {
+			return result{}, err
 		}
+	}
+	switch cmd.action {
+	case "list", "get", "list-tags":
 		return cmd.read(ctx, cfg)
 	}
 	// 本文中のアンカーが次のメモと区別できない場合は、保存後に読めなくなる。
@@ -109,6 +119,9 @@ func (o options) execute(ctx context.Context, now time.Time, stderr io.Writer) (
 		return result{}, err
 	}
 	defer lock.Close()
+	if cmd.action == "add-tag" || cmd.action == "remove-tag" {
+		return cmd.updateTag(ctx, cfg)
+	}
 	index, err := readPostIndex(dir)
 	if err != nil {
 		return result{}, err
@@ -254,8 +267,9 @@ func checkAfterUpload(ctx context.Context, client *esa.Client, category string, 
 	return nil
 }
 
+var weekdays = []string{"日曜日", "月曜日", "火曜日", "水曜日", "木曜日", "金曜日", "土曜日"}
+
 func withWeekday(tags []string, date time.Time) []string {
-	weekdays := []string{"日曜日", "月曜日", "火曜日", "水曜日", "木曜日", "金曜日", "土曜日"}
 	for _, tag := range tags {
 		if slices.Contains(weekdays, tag) {
 			return tags

@@ -1,6 +1,6 @@
 ---
 name: writing-scratchpad
-description: esa.ioのラクガキ帳でメモの一覧表示・取得・投稿・編集・削除、パーマリンクの取得、記事のタイトル変更を行うためのesa-scratchpad CLIの使い方とフォーマット制約・品質ガイドライン。
+description: esa.ioのラクガキ帳でメモの一覧表示・取得・投稿・編集・削除、パーマリンクの取得、記事のタイトル変更・タグ管理を行うためのesa-scratchpad CLIの使い方とフォーマット制約・品質ガイドライン。
 ---
 
 ## 前提
@@ -9,11 +9,14 @@ description: esa.ioのラクガキ帳でメモの一覧表示・取得・投稿�
 
 ## 必要な環境変数
 
+`list-allowed-tags` は `ESA_SCRATCHPAD_ALLOWED_TAGS` だけを参照する。ほかのコマンドには次の必須項目が必要。
+
 | 変数名 | 必須 | 説明 |
 |--------|------|------|
-| ESA_SCRATCHPAD_ACCESS_TOKEN | Yes | esa.io API アクセストークン (`list` と `get` はread権限、書き込みにはwrite権限も必要) |
+| ESA_SCRATCHPAD_ACCESS_TOKEN | Yes | esa.io API アクセストークン (`list`、`get`、`list-tags` はread権限、書き込みにはwrite権限も必要) |
 | ESA_TEAM_NAME | Yes | esa.io チーム名 |
 | ESA_CATEGORY_PREFIX | Yes | カテゴリプレフィックス(例: devin.ai/ラクガキ帳) |
+| ESA_SCRATCHPAD_ALLOWED_TAGS | No | 追加・削除を許可するタグのJSON配列。未設定または `[]` なら変更不可 |
 
 ## フォーマット制約
 
@@ -64,6 +67,23 @@ esa-scratchpad rename --name "新しいタイトル" --json
 - 日付を省略するとJSTの今日が対象。日付での読み取りは保存済みの記事番号を優先し、番号がなければ検索する。`list` と `get` は書き込みロックを取得せず、状態ファイルを変更しない
 - `entries: []` はメモがない記事、`text: ""` は本文が空のメモを示す。記事やIDが見つからない場合はエラーになる。対象を確認できないまま編集・削除しない
 
+## 記事のタグ管理
+
+タグは日別記事全体に付く。変更前に `list-allowed-tags` の `allowed_tags` で名前と説明を確認する。許可されていないタグを追加・削除するために、自分で許可リストを書き換えない。曜日タグは自動管理される。
+
+```bash
+esa-scratchpad list-allowed-tags --json
+
+# list や get の post_number を使い、現在の tags を確認
+esa-scratchpad list-tags --post-number 12345 --json
+
+# 依頼された操作だけを実行
+esa-scratchpad add-tag -p 12345 --tag 卓球 --json
+esa-scratchpad remove-tag -p 12345 --tag 卓球 --json
+```
+
+結果の `tags` と `changed` を確認する。既に付いているタグの追加は `changed: false` で成功する。付いていないタグの削除や存在しない記事への変更はエラーになる。
+
 ## 連続投稿・エラー時の扱い
 
 - 同一マシンで書き込むCLIは同じ状態ディレクトリを使う。既定は `~/.local/state/esa-scratchpad/`。絶対パスの `XDG_STATE_HOME` を指定した場合はその直下の `esa-scratchpad/` を使う
@@ -79,5 +99,5 @@ esa-scratchpad rename --name "新しいタイトル" --json
 esa-scratchpad get --post-number 12345 --timestamp 185700000000 --json
 ```
 
-- `--post-number` (`-p`) は `list` と `get` 専用で、`--date` とは併用しない。検索や状態ファイルを経由しないので投稿直後も確認できる。カテゴリは `<カテゴリプレフィックス>/YYYY/MM/DD` に限られるため、投稿時に `--category-prefix` を変更した場合は同じ値を指定する
+- `--post-number` (`-p`) は `list`、`get`、`list-tags`、`add-tag`、`remove-tag` で使える。`--date` とは併用しない。検索を経由しないので投稿直後も確認できる。カテゴリは `<カテゴリプレフィックス>/YYYY/MM/DD` に限られるため、投稿時に `--category-prefix` を変更した場合は同じ値を指定する
 - 成功時の `revision_number` は記事全体のリビジョン番号。ユーザーには `add`、`edit`、`get` の `entry_url` または `list` の対象メモの `entry_url` をパーマリンクとして報告する。`delete` と `rename` には `entry_url` がないため、記事へのリンクは `post_url` を使う

@@ -2,7 +2,7 @@
 
 [esa.io](https://esa.io) のラクガキ帳（日報スクラッチパッド）を操作する CLI ツール。
 
-日付ごとの記事でメモを一覧表示・取得・追加・編集・削除できます。各メモのパーマリンクの取得や、記事のタイトル変更にも対応しています。
+日付ごとの記事でメモを一覧表示・取得・追加・編集・削除できます。各メモのパーマリンクの取得や、記事のタイトル変更・タグ管理にも対応しています。
 
 ## インストール
 
@@ -19,12 +19,15 @@ esa-scratchpad --help
 
 ### 環境変数
 
+`list-allowed-tags` は `ESA_SCRATCHPAD_ALLOWED_TAGS` だけを参照します。以下の必須項目はesaの記事を扱うコマンドに必要です。
+
 | 変数名 | 必須 | 説明 |
 |--------|------|------|
-| `ESA_SCRATCHPAD_ACCESS_TOKEN` | Yes | esa.io API アクセストークン (`list` と `get` はread権限、書き込みにはwrite権限も必要) |
+| `ESA_SCRATCHPAD_ACCESS_TOKEN` | Yes | esa.io API アクセストークン (`list`、`get`、`list-tags` はread権限、書き込みにはwrite権限も必要) |
 | `ESA_TEAM_NAME` | Yes | esa.io チーム名 |
 | `ESA_CATEGORY_PREFIX` | Yes | カテゴリプレフィックス（例: `日報/ラクガキ帳`） |
 | `ESA_POST_NAME` | No | 投稿名（デフォルト: `ラクガキ帳`） |
+| `ESA_SCRATCHPAD_ALLOWED_TAGS` | No | 記事に追加・削除できるタグのJSON配列。未設定または `[]` ではタグ変更を許可しません |
 
 ## 使い方
 
@@ -48,7 +51,7 @@ esa-scratchpad get -p 12345 -t 153000123456
 記事にメモがない場合は `entries: []`、メモの本文が空の場合は `text: ""` です。記事や指定したIDが見つからない場合はエラーになります。
 
 - 日付指定では保存済みの記事番号を優先し、番号がない場合は日別カテゴリを検索します。本文は記事番号で取り直します。
-- `--post-number` (`-p`、10進の正の整数) は `list` と `get` 専用で、`--date` と併用できません。ローカルの状態ファイルも検索も使わず、カテゴリが `<カテゴリプレフィックス>/YYYY/MM/DD` に一致する記事だけを読み取ります。
+- `--post-number` (`-p`、10進の正の整数) は `--date` と併用できません。記事番号を指定すると検索や保存済みの記事番号を使わず、カテゴリが `<カテゴリプレフィックス>/YYYY/MM/DD` に一致する記事だけを読み取ります。
 - どちらのコマンドも書き込みロックを取得せず、記事やローカルの状態ファイルを変更しません。
 
 ### add — エントリを投稿
@@ -86,11 +89,33 @@ esa-scratchpad delete --timestamp 153000123456
 esa-scratchpad rename --name "新しいタイトル"
 ```
 
+### 記事のタグを管理
+
+タグは日別記事全体に付きます。変更を許可するタグ名と任意の説明を環境変数に設定します。
+
+```bash
+export ESA_SCRATCHPAD_ALLOWED_TAGS='[{"name":"卓球","description":"練習や観戦の記録"},{"name":"読書"}]'
+esa-scratchpad list-allowed-tags --json
+esa-scratchpad list-tags --date 2026-05-18 --json
+
+# 一覧で確認した記事番号を指定
+esa-scratchpad add-tag --post-number 12345 --tag 卓球 --json
+esa-scratchpad remove-tag -p 12345 --tag 卓球 --json
+```
+
+- `list-allowed-tags` は通信や状態ファイルの参照をせず、設定を `allowed_tags` 配列で返します。不正なJSON、空の名前、名前の重複、名前や説明の前後の空白・制御文字はエラーです。自動で付く曜日タグ (日曜日〜土曜日) は許可リストに登録できません。
+- `list-tags` は `list` と同じ手順で記事を読み、許可リスト外のタグも含めて表示します。許可リストの設定に誤りがあっても使えます。
+- `add-tag` と `remove-tag` は書き込みロックを取得してから最新の記事を読み、許可されたタグを1つ追加・削除します。送信するのはタグ一覧と変更メッセージだけです。本文とタイトルを維持し、記事がなければ作成せずエラーになります。
+- 記事のタグを扱う3コマンドは `--json` で操作後の `tags` 配列 (0件なら `[]`) を返します。追加・削除では更新の有無を `changed` で示します。既存タグの追加は更新を送らず `changed: false` で成功し、付いていないタグの削除はエラーになります。
+
 ### 共通オプション
+
+`list-allowed-tags` が受け付ける出力オプションは `--json` だけです。記事を扱うコマンドでは次のオプションを使えます。
 
 | フラグ | 短縮 | 説明 | デフォルト |
 |--------|------|------|-----------|
 | `--date` | `-d` | 対象日付（YYYY-MM-DD） | 今日（JST） |
+| `--post-number` | `-p` | `list`、`get`、`list-tags`、`add-tag`、`remove-tag` で日付の代わりに指定する記事番号 | なし |
 | `--category-prefix` | `-c` | カテゴリプレフィックス | 環境変数 `ESA_CATEGORY_PREFIX` |
 | `--json` | | JSON 形式で出力 | false |
 
@@ -131,7 +156,7 @@ esa-scratchpad edit -t 153000123456 --text-file memo.md --image ./photo.png
   メモ: https://yasuhisa.esa.io/posts/12345#153000123456
 ```
 
-`--json` では全コマンドの成功時に記事番号 (`post_number`)、記事URL (`post_url`)、リビジョン番号 (`revision_number`) を返します。`add`、`edit`、`get` はメモの `entry_url` も返します。`delete` と `rename` にはメモのリンクは付きません。esaから記事URLが返らなかった場合、`entry_url` は空文字列になります。
+`--json` では成功時に `success` と `action` を返します。`list-allowed-tags` を除く各コマンドは記事番号 (`post_number`)、記事URL (`post_url`)、リビジョン番号 (`revision_number`) も返します。`add`、`edit`、`get` はメモの `entry_url` も返します。`delete` と `rename` にはメモのリンクは付きません。esaから記事URLが返らなかった場合、`entry_url` は空文字列になります。
 
 ```json
 {
