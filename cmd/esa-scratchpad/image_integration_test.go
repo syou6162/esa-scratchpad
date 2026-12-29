@@ -164,7 +164,14 @@ func TestImageUploadAndPost(t *testing.T) {
 			if api.post["body_md"] != tc.want {
 				t.Fatalf("body = %q, want %q", api.post["body_md"], tc.want)
 			}
-			want := map[string]any{"success": true, "action": tc.action, "post_number": float64(729), "post_url": testURL, "timestamp_id": tc.id}
+			revision := 1
+			if tc.existing {
+				revision = 2
+			}
+			want := map[string]any{
+				"success": true, "action": tc.action, "post_number": float64(729), "post_url": testURL,
+				"revision_number": float64(revision), "timestamp_id": tc.id, "entry_url": testURL + "#" + tc.id,
+			}
 			var got map[string]any
 			if err := json.Unmarshal([]byte(out), &got); err != nil || !reflect.DeepEqual(got, want) || stderr != "" {
 				t.Fatalf("stdout=%q, stderr=%q", out, stderr)

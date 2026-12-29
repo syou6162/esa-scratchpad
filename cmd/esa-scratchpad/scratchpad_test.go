@@ -24,7 +24,7 @@ func entryBlock(id, text string) string {
 }
 
 func dailyPost(body string, tags ...string) map[string]any {
-	return map[string]any{"number": 729, "url": testURL, "category": category, "name": "既存のメモ", "body_md": body, "tags": tags}
+	return map[string]any{"number": 729, "url": testURL, "revision_number": 1, "category": category, "name": "既存のメモ", "body_md": body, "tags": tags}
 }
 
 func TestDailyPostLifecycle(t *testing.T) {
@@ -40,7 +40,7 @@ func TestDailyPostLifecycle(t *testing.T) {
 		return map[string]any{"body_md": body, "tags": tags, "message": message}
 	}
 	create := map[string]any{"name": "ラクガキ帳", "category": category, "body_md": initial, "tags": tags, "message": "新規作成", "wip": false}
-	for _, step := range []struct {
+	for i, step := range []struct {
 		args  []string
 		id    string
 		write map[string]any
@@ -67,7 +67,10 @@ func TestDailyPostLifecycle(t *testing.T) {
 		if !reflect.DeepEqual(api.lastWrite, step.write) || api.post["body_md"] != step.body {
 			t.Fatalf("%v wrote %#v, want %#v; stored body %q", step.args, api.lastWrite, step.write, api.post["body_md"])
 		}
-		want := map[string]any{"success": true, "post_number": float64(729), "post_url": testURL, "action": step.args[0]}
+		want := map[string]any{"success": true, "post_number": float64(729), "post_url": testURL, "action": step.args[0], "revision_number": float64(i + 1)}
+		if step.args[0] == "add" || step.args[0] == "edit" {
+			want["entry_url"] = testURL + "#" + step.id
+		}
 		if step.id != "" {
 			want["timestamp_id"] = step.id
 		}
@@ -89,7 +92,7 @@ func TestInsertAfterMultipleCollisions(t *testing.T) {
 	out, _ := invoke(t, 0, "add", "--text=--help", "-t", entryID, "-d", day, "--json")
 	want := top + "\n\n" + entryBlock("153000123458", "--help") + "\n\n" + rest
 	var got map[string]any
-	if err := json.Unmarshal([]byte(out), &got); err != nil || got["timestamp_id"] != "153000123458" ||
+	if err := json.Unmarshal([]byte(out), &got); err != nil || got["timestamp_id"] != "153000123458" || got["entry_url"] != testURL+"#153000123458" ||
 		api.post["body_md"] != want || !reflect.DeepEqual(api.post["tags"], []any{"記録", "月曜日"}) {
 		t.Fatalf("unexpected insertion: %s, post=%v", out, api.post)
 	}
@@ -145,7 +148,7 @@ func TestFileAndFlagOverrides(t *testing.T) {
 	if api.query != `on:"Team Notes/日報/2024/02/29"` || !reflect.DeepEqual(api.lastWrite, want) {
 		t.Fatalf("query=%q, post=%v", api.query, api.lastWrite)
 	}
-	if out != "✓ エントリを投稿しました\n  投稿: "+testURL+"\n  タイムスタンプ: 15:30\n" || errs != "" {
+	if out != "✓ エントリを投稿しました\n  投稿: "+testURL+"\n  タイムスタンプ: 15:30\n  メモ: "+testURL+"#"+entryID+"\n" || errs != "" {
 		t.Fatalf("out=%q, err=%q", out, errs)
 	}
 }
@@ -165,7 +168,7 @@ func TestEditExistingMarkdown(t *testing.T) {
 	if api.post["body_md"] != want || !reflect.DeepEqual(api.post["tags"], []any{"記録", "火曜日"}) {
 		t.Fatalf("post=%#v", api.post)
 	}
-	if out != "✓ エントリを修正しました\n  投稿: "+testURL+"\n  タイムスタンプ: 15:30\n" {
+	if out != "✓ エントリを修正しました\n  投稿: "+testURL+"\n  タイムスタンプ: 15:30\n  メモ: "+testURL+"#"+entryID+"\n" {
 		t.Fatal(out)
 	}
 }

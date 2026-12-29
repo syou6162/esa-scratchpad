@@ -1,18 +1,17 @@
 ---
 name: writing-scratchpad
-description: esa.ioのラクガキ帳に投稿・編集・削除・タイトル変更するときに使用。esa-scratchpad CLIの使い方とフォーマット制約・品質ガイドラインを定義する。
+description: esa.ioのラクガキ帳でメモの一覧表示・取得・投稿・編集・削除、パーマリンクの取得、記事のタイトル変更を行うためのesa-scratchpad CLIの使い方とフォーマット制約・品質ガイドライン。
 ---
 
 ## 前提
 
 - `esa-scratchpad` コマンドはPATHに入っており即実行可能。投稿のためのリポジトリ取得やビルドは不要
-- このスキルの情報だけで投稿・編集・削除が完結する
 
 ## 必要な環境変数
 
 | 変数名 | 必須 | 説明 |
 |--------|------|------|
-| ESA_SCRATCHPAD_ACCESS_TOKEN | Yes | esa.io API アクセストークン(write権限が必要) |
+| ESA_SCRATCHPAD_ACCESS_TOKEN | Yes | esa.io API アクセストークン (`list` と `get` はread権限、書き込みにはwrite権限も必要) |
 | ESA_TEAM_NAME | Yes | esa.io チーム名 |
 | ESA_CATEGORY_PREFIX | Yes | カテゴリプレフィックス(例: devin.ai/ラクガキ帳) |
 
@@ -41,21 +40,29 @@ description: esa.ioのラクガキ帳に投稿・編集・削除・タイトル�
 ## CLIコマンド
 
 ```bash
+# 一覧の first_line から候補を選び、同じ日の timestamp_id で本文を確認
+esa-scratchpad list --date 2026-05-18 --json
+esa-scratchpad get --date 2026-05-18 --timestamp 185700000000 --json
+
 # 書き込み
 esa-scratchpad add --text "メモ内容" --json
 
 # 日付とタイムスタンプを指定して書き込み
 esa-scratchpad add --text "メモ内容" --date 2026-05-18 --timestamp 185700000000 --json
 
-# 編集
-esa-scratchpad edit --timestamp <timestamp_id> --text "修正内容" --json
+# 編集・削除は確認した日付とIDを day と timestamp_id に設定し、依頼された操作だけを実行
+esa-scratchpad edit --date "$day" --timestamp "$timestamp_id" --text "修正内容" --json
 
 # 削除
-esa-scratchpad delete --timestamp <timestamp_id> --json
+esa-scratchpad delete --date "$day" --timestamp "$timestamp_id" --json
 
 # タイトル変更
 esa-scratchpad rename --name "新しいタイトル" --json
 ```
+
+- `list` の `entries` は新しい順。`display_time` は分単位なので、対象の特定には12桁の `timestamp_id` を先頭の0も含めて使う。`get` の `text` は時刻アンカーを除いたMarkdown本文で、画像も含む
+- 日付を省略するとJSTの今日が対象。日付での読み取りは保存済みの記事番号を優先し、番号がなければ検索する。`list` と `get` は書き込みロックを取得せず、状態ファイルを変更しない
+- `entries: []` はメモがない記事、`text: ""` は本文が空のメモを示す。記事やIDが見つからない場合はエラーになる。対象を確認できないまま編集・削除しない
 
 ## 連続投稿・エラー時の扱い
 
@@ -64,8 +71,13 @@ esa-scratchpad rename --name "新しいタイトル" --json
 - 標準エラー出力のJSONが `error: "lock_timeout"` かつ `retryable: true` のときだけ、対象日を変えずに数秒後に再試行する。繰り返し回数には上限を設ける
 - 作成結果が不明な場合は、記事とメモの有無を確認する。作成済みの警告が出たら再送しない
 
-## 投稿後の確認・報告
+## 投稿・編集後の確認と報告
 
-- 投稿完了後、必ずesa.io APIで該当記事を取得し、投稿内容が意図通りに反映されているか確認すること
-- ユーザーへの報告時は、タイムスタンプ付きパーマリンクを使うこと
-  - 形式: `https://yasuhisa.esa.io/posts/<post_number>#<timestamp_id>`
+`add` や `edit` が成功したら、結果の `post_number` と `timestamp_id` を使って必ず `get` で本文を確認する。IDが重複すると `add` は別のIDを割り当てるため、次の例の値は実際の戻り値に置き換える。
+
+```bash
+esa-scratchpad get --post-number 12345 --timestamp 185700000000 --json
+```
+
+- `--post-number` (`-p`) は `list` と `get` 専用で、`--date` とは併用しない。検索や状態ファイルを経由しないので投稿直後も確認できる。カテゴリは `<カテゴリプレフィックス>/YYYY/MM/DD` に限られるため、投稿時に `--category-prefix` を変更した場合は同じ値を指定する
+- 成功時の `revision_number` は記事全体のリビジョン番号。ユーザーには `add`、`edit`、`get` の `entry_url` または `list` の対象メモの `entry_url` をパーマリンクとして報告する。`delete` と `rename` には `entry_url` がないため、記事へのリンクは `post_url` を使う

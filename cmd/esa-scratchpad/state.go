@@ -16,7 +16,7 @@ type postRef struct {
 	PendingUntil int64 `json:"pending_until,omitempty"`
 }
 
-func stateDir() (string, error) {
+func stateDirPath() (string, error) {
 	root := os.Getenv("XDG_STATE_HOME")
 	if !filepath.IsAbs(root) {
 		home, err := os.UserHomeDir()
@@ -28,7 +28,14 @@ func stateDir() (string, error) {
 		}
 		root = filepath.Join(home, ".local", "state")
 	}
-	dir := filepath.Join(root, "esa-scratchpad")
+	return filepath.Join(root, "esa-scratchpad"), nil
+}
+
+func stateDir() (string, error) {
+	dir, err := stateDirPath()
+	if err != nil {
+		return "", err
+	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}

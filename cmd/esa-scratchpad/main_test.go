@@ -28,7 +28,7 @@ func TestCLIHelp(t *testing.T) {
 		if out != top || stderr != "" {
 			t.Fatalf("help=%q stderr=%q, want --help output %q", out, stderr, top)
 		}
-		for _, command := range []string{"add", "edit", "delete", "rename"} {
+		for _, command := range []string{"add", "edit", "delete", "rename", "list", "get"} {
 			if !strings.Contains(out, command) {
 				t.Errorf("missing %s in %q", command, out)
 			}
@@ -41,6 +41,8 @@ func TestCLIHelp(t *testing.T) {
 		{"edit", "-h", "--timestamp"},
 		{"delete", "--help", "--timestamp"},
 		{"rename", "-h", "--name"},
+		{"list", "-h", "--post-number"},
+		{"get", "--help", "--timestamp"},
 	} {
 		t.Run(tc.command, func(t *testing.T) {
 			setupNoRequests(t)
@@ -59,22 +61,31 @@ func TestCLIHelp(t *testing.T) {
 func TestCLIUsageErrors(t *testing.T) {
 	const id = "153000123456"
 	for name, args := range map[string][]string{
-		"no command":             {},
-		"unknown command":        {"unknown"},
-		"edit without ID":        {"edit", "--text", "メモ"},
-		"delete without ID":      {"delete"},
-		"rename without name":    {"rename"},
-		"irrelevant name":        {"add", "--name", "メモ"},
-		"irrelevant text":        {"delete", "-t", id, "--text", "メモ"},
-		"duplicate option":       {"add", "--text", "A", "--text", "B"},
-		"duplicate alias":        {"delete", "-t", id, "--timestamp", id},
-		"unexpected argument":    {"add", "--json", "extra"},
-		"text consumes help":     {"edit", "-t", id, "--text", "--help"},
-		"text consumes json":     {"add", "--text", "--json"},
-		"date consumes help":     {"add", "--text", "A", "--date", "-h"},
-		"prefix consumes help":   {"delete", "-t", id, "-c", "--help"},
-		"empty shorthand prefix": {"add", "-c=", "--text", "メモ"},
-		"invalid UTF-8":          {"add", "--text", "\xff"},
+		"no command":              {},
+		"get without ID":          {"get", "--post-number", "729"},
+		"list with timestamp":     {"list", "-t", id},
+		"get with text":           {"get", "--text", "修正", "-t", id},
+		"get with image":          {"get", "-t", id, "--image", "photo.png"},
+		"duplicate post":          {"list", "--post-number", "729", "-p", "730"},
+		"conflicting targets":     {"list", "-d", day, "--post-number", "729"},
+		"get conflicting targets": {"get", "-t", id, "-p", "729", "--date", day},
+		"post consumes flag":      {"list", "-p", "--json"},
+		"write by number":         {"edit", "-p", "729", "-t", id, "--text", "修正"},
+		"unknown command":         {"unknown"},
+		"edit without ID":         {"edit", "--text", "メモ"},
+		"delete without ID":       {"delete"},
+		"rename without name":     {"rename"},
+		"irrelevant name":         {"add", "--name", "メモ"},
+		"irrelevant text":         {"delete", "-t", id, "--text", "メモ"},
+		"duplicate option":        {"add", "--text", "A", "--text", "B"},
+		"duplicate alias":         {"delete", "-t", id, "--timestamp", id},
+		"unexpected argument":     {"add", "--json", "extra"},
+		"text consumes help":      {"edit", "-t", id, "--text", "--help"},
+		"text consumes json":      {"add", "--text", "--json"},
+		"date consumes help":      {"add", "--text", "A", "--date", "-h"},
+		"prefix consumes help":    {"delete", "-t", id, "-c", "--help"},
+		"empty shorthand prefix":  {"add", "-c=", "--text", "メモ"},
+		"invalid UTF-8":           {"add", "--text", "\xff"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			setupNoRequests(t)

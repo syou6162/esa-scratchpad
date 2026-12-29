@@ -26,11 +26,20 @@ go test -count=1 -race -shuffle=on -cover ./...
 go test -race -count=10 -run 'Test(ConcurrentAddProcesses|CreateProcessKilled|AddWhileSearchLags|LockTimeoutBeforeRequests)$' ./cmd/esa-scratchpad
 ```
 
+## 一覧・本文とパーマリンク
+
+`TestReadAfterAddAtJSTMidnight` はJSTの午前0時に2件を同時刻で追加し、検索反映前でも採番されたIDで2件目を取得できることを検証します。`TestReadDayWhileWriterHoldsLock` は書き込み中でも状態ファイルを変更せずに読み取れること、`TestReadRejectsUnverifiedTarget` は対象外のカテゴリや不正な記事の本文を出力しないことを確認します。
+
+```sh
+go test -race -run 'Test(Read|Permalink|ListGet)' ./cmd/esa-scratchpad
+```
+
 ## プロパティベースドテスト
 
 通常の `go test` で [rapid](https://github.com/flyingmutant/rapid) が各プロパティを100回ずつ検証します。
 
 - `TestEntrySequenceProperty` は検索結果を0件に固定し、追加、編集、削除、改名を組み合わせます。各操作の直後にIDと本文の対応、表示順、記事タイトル、APIへの書き込みを独立したモデルと照合します。
+- `TestListGetProperty` は記事内の並び順や本文を変えて一覧の降順・先頭行を検証し、選んだIDで取得した本文、時刻、パーマリンクを照合します。
 - `TestWeekdayProperty` は日付とタグを変えながら、既存のタグを保持し、曜日タグがなければ1つだけ追加し、繰り返しても結果が変わらないことを確認します。
 
 試行回数を増やす場合は次のコマンドを使います。失敗した場合はrapidが出力する `-rapid.failfile` または `-rapid.seed` 付きのコマンドで再現し、最小の失敗例を固定テストに加えます。

@@ -18,12 +18,26 @@ type dailyPosts struct {
 	warn   io.Writer
 }
 
-// 検索は記事番号の特定にだけ使い、本文・タグは必ず番号で直接取得する。
 func (d dailyPosts) lookup(ctx context.Context, category string) (*esa.Post, error) {
+	post, err := d.index.lookup(ctx, d.client, category)
+	if err != nil || post == nil {
+		return nil, err
+	}
 	team := d.client.TeamName()
-	ref := d.index[team][category]
+	if d.index[team][category].Number != post.Number {
+		if err := d.index.save(d.dir, team, category, postRef{Number: post.Number}); err != nil {
+			return nil, err
+		}
+	}
+	return post, nil
+}
+
+// 検索は記事番号の特定にだけ使い、本文・タグは必ず番号で直接取得する。
+// list/get も使うため、ここでは取得した番号を保存しない。
+func (index postIndex) lookup(ctx context.Context, client *esa.Client, category string) (*esa.Post, error) {
+	ref := index[client.TeamName()][category]
 	if ref.Number != 0 {
-		post, err := d.client.GetPost(ctx, ref.Number)
+		post, err := client.GetPost(ctx, ref.Number)
 		if err == nil && post.Category == category {
 			return post, nil
 		}
@@ -33,7 +47,7 @@ func (d dailyPosts) lookup(ctx context.Context, category string) (*esa.Post, err
 		// 削除・移動後に別の記事が作られていれば、番号を確認し直す。
 	}
 
-	found, err := findDailyPost(ctx, d.client, category)
+	found, err := findDailyPost(ctx, client, category)
 	if err != nil {
 		return nil, err
 	}
@@ -46,15 +60,12 @@ func (d dailyPosts) lookup(ctx context.Context, category string) (*esa.Post, err
 		}
 		return nil, nil
 	}
-	current, err := d.client.GetPost(ctx, found.Number)
+	current, err := client.GetPost(ctx, found.Number)
 	if err != nil {
 		return nil, apiError("取得", err)
 	}
 	if current.Category != category {
 		return nil, fmt.Errorf("記事 #%d のカテゴリが対象と一致しません: %q (対象: %q)", current.Number, current.Category, category)
-	}
-	if err := d.index.save(d.dir, team, category, postRef{Number: current.Number}); err != nil {
-		return nil, err
 	}
 	return current, nil
 }
