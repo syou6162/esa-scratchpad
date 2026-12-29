@@ -145,10 +145,10 @@ func TestImageUploadAndPost(t *testing.T) {
 		existing                     bool
 	}{
 		{"images only", "add", "", entryID, entryBlock(entryID, pictures), false},
-		{"new post", "add", "試合", entryID, entryBlock(entryID, "試合\n"+pictures), false},
-		{"add collision", "add", "試合", nextID, entryBlock(nextID, "試合\n"+pictures) + "\n\n" + initial + other, true},
-		{"append to entry", "edit", "", entryID, entryBlock(entryID, old+"\n"+pictures) + other, true},
-		{"replace entry", "edit", "試合", entryID, entryBlock(entryID, "試合\n"+pictures) + other, true},
+		{"new post", "add", "試合", entryID, entryBlock(entryID, "試合\n\n"+pictures), false},
+		{"add collision", "add", "試合", nextID, entryBlock(nextID, "試合\n\n"+pictures) + "\n\n" + initial + other, true},
+		{"append to entry", "edit", "", entryID, entryBlock(entryID, old+"\n\n"+pictures) + other, true},
+		{"replace entry", "edit", "試合", entryID, entryBlock(entryID, "試合\n\n"+pictures) + other, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			api := setupImageCLI(t)
@@ -189,7 +189,7 @@ func TestImageWithTextFile(t *testing.T) {
 	}
 	invoke(t, 0, "add", "-t", entryID, "-d", day, "--image="+path, "--text-file", caption)
 	api.wantRequests(t, searchRequest, "policy "+name, "upload "+name, searchRequest, createRequest)
-	if want := entryBlock(entryID, "観戦メモ\n![画像1](https://images.esa.io/uploads/a,b%281%29.png)"); api.post["body_md"] != want {
+	if want := entryBlock(entryID, "観戦メモ\n\n![画像1](https://images.esa.io/uploads/a,b%281%29.png)"); api.post["body_md"] != want {
 		t.Fatalf("got %q, want %q", api.post["body_md"], want)
 	}
 }
@@ -289,6 +289,24 @@ func TestImageFailureDoesNotWrite(t *testing.T) {
 			api.wantRequests(t, requests...)
 			if api.lastWrite != nil || stderr == "" || !strings.Contains(stderr, wantError) || strings.Contains(stderr, "q=signed") {
 				t.Fatalf("write=%v, stderr=%q", api.lastWrite, stderr)
+			}
+		})
+	}
+}
+
+func TestAppendImageAfterMarkdownBlock(t *testing.T) {
+	for name, block := range map[string]string{
+		"details": "<details>\n<summary>記録</summary>\n\n本文\n\n</details>",
+		"table":   "| A | B |\n|---|---|\n| 1 | 2 |",
+	} {
+		t.Run(name, func(t *testing.T) {
+			api := setupImageCLI(t)
+			text := "観戦メモ\n\n" + block
+			api.post = dailyPost(entryBlock(entryID, text))
+			invoke(t, 0, "edit", "-d", day, "-t", entryID, "--image", filepath.Join(api.dir, "a.png"))
+			want := entryBlock(entryID, text+"\n\n![画像1](https://images.esa.io/uploads/a.png)")
+			if api.post["body_md"] != want {
+				t.Fatalf("got %q, want %q", api.post["body_md"], want)
 			}
 		})
 	}

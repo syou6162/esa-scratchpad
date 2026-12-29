@@ -88,7 +88,11 @@ var imageURLReplacer = strings.NewReplacer("(", "%28", ")", "%29", "<", "%3C", "
 
 func appendImages(ctx context.Context, uploader esa.FileUploader, text string, paths []string) (string, error) {
 	var body strings.Builder
-	body.WriteString(text)
+	if text != "" {
+		// 表やHTMLブロックを閉じてから画像の段落を始める。
+		body.WriteString(text)
+		body.WriteString("\n\n")
+	}
 	for i, path := range paths {
 		raw, err := uploader.UploadFile(ctx, path)
 		if err != nil {
@@ -98,7 +102,7 @@ func appendImages(ctx context.Context, uploader esa.FileUploader, text string, p
 		if !strings.HasPrefix(raw, "https://") {
 			return "", fmt.Errorf("画像%dのURLがHTTPSではありません", i+1)
 		}
-		if body.Len() > 0 {
+		if i > 0 {
 			body.WriteByte('\n')
 		}
 		fmt.Fprintf(&body, "![画像%d](%s)", i+1, imageURLReplacer.Replace(raw))
