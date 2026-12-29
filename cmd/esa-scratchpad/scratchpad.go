@@ -23,6 +23,7 @@ type result struct {
 	text        string
 	history     *revisionPage
 	revision    *revisionDetail
+	rollback    rollbackRevisions
 }
 
 type command struct {
@@ -35,6 +36,7 @@ type command struct {
 	name         string
 	images       []string
 	changeReason string
+	rollback     rollbackRevisions
 }
 
 func (o options) execute(ctx context.Context, now time.Time, stderr io.Writer) (result, error) {
@@ -64,6 +66,8 @@ func (o options) execute(ctx context.Context, now time.Time, stderr io.Writer) (
 		err = validateTitle(o.name)
 	case "add-tag", "remove-tag":
 		cmd.tag, err = permittedTag(o.tag)
+	case "rollback":
+		cmd.rollback, err = o.rollbackRevisions()
 	}
 	if err != nil {
 		return result{}, err
@@ -127,8 +131,11 @@ func (o options) execute(ctx context.Context, now time.Time, stderr io.Writer) (
 		return result{}, err
 	}
 	defer lock.Close()
-	if cmd.action == "add-tag" || cmd.action == "remove-tag" {
+	switch cmd.action {
+	case "add-tag", "remove-tag":
 		return cmd.updateTag(ctx, cfg, stderr)
+	case "rollback":
+		return cmd.restore(ctx, cfg, stderr)
 	}
 	index, err := readPostIndex(dir)
 	if err != nil {

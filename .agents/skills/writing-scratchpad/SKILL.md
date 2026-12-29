@@ -1,6 +1,6 @@
 ---
 name: writing-scratchpad
-description: esa.ioのラクガキ帳でメモの一覧表示・取得・投稿・編集・削除、パーマリンクの取得、記事のタイトル変更・タグ管理・編集履歴の確認を行うためのesa-scratchpad CLIの使い方とフォーマット制約・品質ガイドライン。
+description: esa.ioのラクガキ帳でメモの一覧表示・取得・投稿・編集・削除、パーマリンクの取得、記事のタイトル変更・タグ管理・編集履歴の確認・過去の版への復元を行うためのesa-scratchpad CLIの使い方とフォーマット制約・品質ガイドライン。
 ---
 
 ## 前提
@@ -42,7 +42,7 @@ description: esa.ioのラクガキ帳でメモの一覧表示・取得・投稿�
 
 ## CLIコマンド
 
-`add`、`edit`、`delete`、`rename` には毎回 `--change-reason` を付け、依頼に基づいて変更が必要な理由を一文で書く。理由はそのままesaの編集履歴に残るため、認証情報を含めない。タグ操作には指定しない。
+`add`、`edit`、`delete`、`rename`、`rollback` には毎回 `--change-reason` を付け、依頼に基づいて変更が必要な理由を一文で書く。理由はそのままesaの編集履歴に残るため、認証情報を含めない。タグ操作には指定しない。
 
 ```bash
 # 一覧の first_line から候補を選び、同じ日の timestamp_id で本文を確認
@@ -68,7 +68,7 @@ esa-scratchpad rename --name "新しいタイトル" --change-reason "日報の�
 ```
 
 - `list` の `entries` は新しい順。`display_time` は分単位なので、対象の特定には12桁の `timestamp_id` を先頭の0も含めて使う。`get` の `text` は時刻アンカーを除いたMarkdown本文で、画像も含む
-- 日付を省略するとJSTの今日が対象。日付での読み取りは保存済みの記事番号を優先し、番号がなければ検索する。`list` と `get` は書き込みロックを取得せず、状態ファイルを変更しない
+- 日付を使うコマンドでは、日付も記事番号も省略するとJSTの今日が対象。日付での読み取りは保存済みの記事番号を優先し、番号がなければ検索する。`list` と `get` は書き込みロックを取得せず、状態ファイルを変更しない
 - `entries: []` はメモがない記事、`text: ""` は本文が空のメモを示す。記事やIDが見つからない場合はエラーになる。対象を確認できないまま編集・削除しない
 
 ## 記事の編集履歴の調査
@@ -82,8 +82,26 @@ esa-scratchpad get-revision -p 12345 -r 7 --json
 ```
 
 - `list-revisions` の `revisions` は新しい順。更新時刻 (`updated_at`、JST)、更新者 (`updated_by`)、変更メッセージ (`revision_message`) で候補を絞り、記事番号と `--per-page` を固定して必要なら `next_page` を `--page` に渡す。トップレベルの `revision_number` は最初に取得した記事の最新版なので、過去の版番号は計算せず一覧から選ぶ
-- `get-revision` の `revision_number` は指定した版を示す。当時の `title`、`tags`、日別記事全体の `body`、esaが返した `diff` を確認できる。どちらも読み取り専用で、過去の版に戻すコマンドはない
+- `get-revision` の `revision_number` は指定した版を示す。当時の `title`、`tags`、日別記事全体の `body`、esaが返した `diff` を確認できる。どちらも読み取り専用
 - 同じ日付の同じカテゴリに属する版だけを取得できる。`omitted_count` はそのページから除外された件数。`diff_omitted: true` は直前の版が同じカテゴリであることを確認できず差分を省略した印なので、変更がなかったと判断しない
+
+## 日別記事全体の復元
+
+`rollback` は、ユーザーが記事全体の復元を明示的に依頼した場合に使う。1件のメモの削除依頼には `delete` を使う。
+
+1. `list-revisions` の `post_number` とトップレベルの `revision_number` を記録する。`get-revision` で復元先とそこから最新版までの変更を確認する。更新者名だけで自分の編集と判断しない。
+2. 現在の記事と復元先の日別カテゴリは完全一致が必要。追加・削除されるタグがあれば `list-allowed-tags` で許可を確認する。曜日タグの変更はできない。
+3. どの版に戻すか、どのメモが消え、タイトルやタグはどう変わるかをユーザーに伝える。依頼外の変更や人が加えた編集も消える場合は、了承を得てから実行する。影響が分からない場合は実行しない。
+
+```bash
+# 記事番号、復元先、確認済みの最新版をそれぞれ指定する。--date は使えない
+esa-scratchpad rollback -p "$post_number" -r "$target_revision" \
+  --expected-revision "$latest_revision" --change-reason "$reason" --json
+```
+
+最新版が変わっていたら、番号だけを差し替えず履歴と影響を確認し直す。ロック中でも別端末やブラウザからの編集は可能。成功時も標準エラー出力を読み、競合の警告や、復元リクエストの失敗・タイムアウトがあれば再送せずに履歴を確認する。
+
+復元すると過去の履歴を残したまま新しい版が作られる。`get-revision` で結果を確認し、記事URL (`post_url`)、復元先 (`restored_from_revision_number`)、復元直前に確認した版 (`previous_revision_number`)、復元後の版 (`revision_number`) と消えた変更を報告する。
 
 ## 記事のタグ管理
 
@@ -119,5 +137,5 @@ esa-scratchpad remove-tag -p 12345 --tag 卓球 --json
 esa-scratchpad get --post-number 12345 --timestamp 185700000000 --json
 ```
 
-- `--post-number` (`-p`) は `list`、`get`、`list-revisions`、`get-revision`、`list-tags`、`add-tag`、`remove-tag` で使える。`--date` とは併用しない。検索を経由しないので投稿直後も確認できる。現在の記事のカテゴリは `<カテゴリプレフィックス>/YYYY/MM/DD` に限られるため、投稿時に `--category-prefix` を変更した場合は同じ値を指定する
+- `--post-number` (`-p`) は `list`、`get`、`list-revisions`、`get-revision`、`list-tags`、`add-tag`、`remove-tag` で使え、`rollback` では必須。`--date` とは併用しない。検索を経由しないので投稿直後も確認できる。現在の記事のカテゴリは `<カテゴリプレフィックス>/YYYY/MM/DD` に限られるため、投稿時に `--category-prefix` を変更した場合は同じ値を指定する
 - 成功時の `revision_number` は記事全体のリビジョン番号。ユーザーには `add`、`edit`、`get` の `entry_url` または `list` の対象メモの `entry_url` をパーマリンクとして報告する。`delete` と `rename` には `entry_url` がないため、記事へのリンクは `post_url` を使う

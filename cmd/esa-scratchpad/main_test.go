@@ -28,7 +28,7 @@ func TestCLIHelp(t *testing.T) {
 		if out != top || stderr != "" {
 			t.Fatalf("help=%q stderr=%q, want --help output %q", out, stderr, top)
 		}
-		for _, command := range []string{"add", "edit", "delete", "rename", "list", "get", "list-tags", "list-allowed-tags", "add-tag", "remove-tag", "list-revisions", "get-revision"} {
+		for _, command := range []string{"add", "edit", "delete", "rename", "list", "get", "list-tags", "list-allowed-tags", "add-tag", "remove-tag", "list-revisions", "get-revision", "rollback"} {
 			if !strings.Contains(out, command) {
 				t.Errorf("missing %s in %q", command, out)
 			}
@@ -45,6 +45,7 @@ func TestCLIHelp(t *testing.T) {
 		{"get", "--help", "--timestamp"},
 		{"list-revisions", "-h", "--per-page"},
 		{"get-revision", "--help", "--revision-number"},
+		{"rollback", "--help", "--expected-revision"},
 		{"list-tags", "-h", "--post-number"},
 		{"list-allowed-tags", "--help", "--json"},
 		{"add-tag", "-h", "--tag"},

@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"reflect"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -39,6 +40,7 @@ func TestPausedWriteHelper(t *testing.T) {
 		api.wantRequests(t, searchRequest, createRequest)
 	case "add-tag":
 		api.post = dailyPost(entryBlock(entryID, "記録"), "月曜日")
+		api.post["revision_number"] = 9
 		http.DefaultTransport = pausedWrite{api}
 		invoke(t, 0, "add-tag", "-p", "729", "--tag", "卓球")
 		api.wantRequests(t, getRequest, updateRequest)
@@ -105,14 +107,14 @@ func (api *observedRequests) RoundTrip(r *http.Request) (*http.Response, error) 
 	return api.fakeESA.RoundTrip(r)
 }
 
-func runConcurrentWrite(t *testing.T, api *fakeESA, args ...string) {
+func runConcurrentWrite(t *testing.T, api *fakeESA, first string, wantCode int, args ...string) string {
 	t.Helper()
-	child, resume := startPausedWrite(t, api, args[0])
+	child, resume := startPausedWrite(t, api, first)
 	requests := &observedRequests{fakeESA: api}
 	http.DefaultTransport = requests
+	var stderr bytes.Buffer
 	// 実時間のsleepに頼らず、後続がロック待ちに入るまで進める。
 	synctest.Test(t, func(t *testing.T) {
-		var stderr bytes.Buffer
 		done := make(chan int, 1)
 		go func() {
 			done <- run(args, io.Discard, &stderr)
@@ -125,18 +127,19 @@ func runConcurrentWrite(t *testing.T, api *fakeESA, args ...string) {
 			t.Error(err)
 		}
 		if err := child.Wait(); err != nil {
-			t.Errorf("first %s: %v", args[0], err)
+			t.Errorf("first %s: %v", first, err)
 		}
-		if code := <-done; code != 0 {
+		if code := <-done; code != wantCode {
 			t.Fatalf("second %s: exit %d, stderr=%s", args[0], code, &stderr)
 		}
 	})
-	api.wantRequests(t, getRequest, updateRequest)
+	return stderr.String()
 }
 
 func TestConcurrentAddProcesses(t *testing.T) {
 	api := setupCLI(t)
-	runConcurrentWrite(t, api, "add", "-d", day, "-t", entryID, "--text", "後続")
+	runConcurrentWrite(t, api, "add", 0, "add", "-d", day, "-t", entryID, "--text", "後続")
+	api.wantRequests(t, getRequest, updateRequest)
 	want := entryBlock("153000123457", "後続") + "\n\n" + entryBlock(entryID, "先行")
 	if api.post["body_md"] != want {
 		t.Fatalf("body=%q, want %q", api.post["body_md"], want)
@@ -146,8 +149,20 @@ func TestConcurrentAddProcesses(t *testing.T) {
 func TestConcurrentAddTagProcesses(t *testing.T) {
 	api := setupCLI(t)
 	t.Setenv("ESA_SCRATCHPAD_ALLOWED_TAGS", `[{"name":"卓球"},{"name":"記録"}]`)
-	runConcurrentWrite(t, api, "add-tag", "-p", "729", "--tag", "記録")
-	if !reflect.DeepEqual(api.post["tags"], []any{"月曜日", "卓球", "記録"}) || api.post["revision_number"] != 3 {
+	runConcurrentWrite(t, api, "add-tag", 0, "add-tag", "-p", "729", "--tag", "記録")
+	api.wantRequests(t, getRequest, updateRequest)
+	if !reflect.DeepEqual(api.post["tags"], []any{"月曜日", "卓球", "記録"}) || api.post["revision_number"] != 11 {
 		t.Fatalf("post after both updates = %v", api.post)
+	}
+}
+
+func TestConcurrentRollbackAfterTag(t *testing.T) {
+	api := setupCLI(t)
+	t.Setenv(allowedTagsEnv, exampleTags)
+	// 先行プロセスが版9から版10へ更新。版9を確認していた後続は復元しない。
+	stderr := runConcurrentWrite(t, api, "add-tag", 1, "rollback", "-p729", "-r7", "--expected-revision=9")
+	api.wantRequests(t, getRequest)
+	if !strings.Contains(stderr, "最新版") || api.post["revision_number"] != 10 {
+		t.Fatalf("post=%v, stderr=%q", api.post, stderr)
 	}
 }

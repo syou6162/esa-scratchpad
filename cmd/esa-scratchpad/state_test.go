@@ -29,6 +29,7 @@ func TestLockTimeoutBeforeRequests(t *testing.T) {
 			{"edit", "-t", entryID, "--text", "変更"},
 			{"delete", "-t", entryID},
 			{"rename", "--name", "表題"},
+			{"rollback", "-p729", "-r7", "--expected-revision=9"},
 		} {
 			start := time.Now()
 			_, stderr := invoke(t, 1, append(args, "--json")...)
