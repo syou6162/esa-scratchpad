@@ -16,6 +16,8 @@ import (
 	"time"
 )
 
+const concurrentMatchLine = "記録ID: daily"
+
 // 書き込みがesaで確定し、CLIにはまだ応答が届いていないタイミングで止める。
 // 親プロセスには記事番号で取得できる内容を渡すが、検索には反映させない。
 type pausedWrite struct{ *fakeESA }
@@ -37,6 +39,10 @@ func TestPausedWriteHelper(t *testing.T) {
 	case "add":
 		http.DefaultTransport = pausedWrite{api}
 		invoke(t, 0, "add", "-d", day, "-t", entryID, "--text", "先行")
+		api.wantRequests(t, searchRequest, createRequest)
+	case "upsert":
+		http.DefaultTransport = pausedWrite{api}
+		invoke(t, 0, "upsert", "-d", day, "-t", entryID, "--match-line", concurrentMatchLine, "--text", "先行\n"+concurrentMatchLine)
 		api.wantRequests(t, searchRequest, createRequest)
 	case "add-tag":
 		api.post = dailyPost(entryBlock(entryID, "記録"), "月曜日")
@@ -153,6 +159,31 @@ func TestConcurrentAddTagProcesses(t *testing.T) {
 	api.wantRequests(t, getRequest, updateRequest)
 	if !reflect.DeepEqual(api.post["tags"], []any{"月曜日", "卓球", "記録"}) || api.post["revision_number"] != 11 {
 		t.Fatalf("post after both updates = %v", api.post)
+	}
+}
+
+func TestConcurrentUpsertProcesses(t *testing.T) {
+	for _, tc := range []struct {
+		name, text string
+		requests   []string
+		revision   int
+	}{
+		{"update", "後続", []string{getRequest, updateRequest}, 2},
+		{"replay", "先行", []string{getRequest}, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			api := setupCLI(t)
+			text := tc.text + "\n" + concurrentMatchLine
+			// 検索反映前でも先行のメモを見つけ、後続の新規作成用IDは使わない。
+			runConcurrentWrite(t, api, "upsert", 0, "upsert", "-d", day, "-t", "180000000000",
+				"--match-line", concurrentMatchLine, "--text", text)
+			api.wantRequests(t, tc.requests...)
+			if api.post["body_md"] != entryBlock(entryID, text) || api.post["revision_number"] != tc.revision ||
+				api.post["category"] != category || api.post["name"] != "ラクガキ帳" ||
+				!reflect.DeepEqual(api.post["tags"], []any{"月曜日"}) {
+				t.Fatalf("post after both upserts = %v", api.post)
+			}
+		})
 	}
 }
 

@@ -51,6 +51,13 @@ func (o options) readText() (string, error) {
 	if text == "" {
 		return "", errors.New("テキストが空です")
 	}
+	if o.action == "upsert" {
+		// esa-go の ParseEntries と同じ改行に揃え、再実行時の本文比較にも使う。
+		text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
+		if err := validateMatchLine(text, o.matchLine); err != nil {
+			return "", err
+		}
+	}
 	return text, validateText(text)
 }
 

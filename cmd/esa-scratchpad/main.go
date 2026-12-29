@@ -23,6 +23,7 @@ Usage: esa-scratchpad <command> [options]
   list               エントリを新しい順に一覧表示
   get                指定したエントリの本文を取得
   add                エントリを投稿
+  upsert             本文中の識別行でエントリを追加または更新
   edit               エントリを修正
   delete             エントリを削除
   rename             タイトルを変更
@@ -89,7 +90,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 type options struct {
 	action, date, prefix, timestamp  string
 	text, textFile, name, postNumber string
-	tag, changeReason                string
+	tag, changeReason, matchLine     string
 	revision, page, perPage          string
 	expectedRevision                 string
 	images                           []string
@@ -124,10 +125,14 @@ func parseOptions(args []string, stdout io.Writer) (options, error) {
 		fs.StringVar(&o.tag, "tag", "", "タグ名 (必須)")
 	case "list", "get", "list-tags":
 		// 対象記事の指定は共通。
-	case "add", "edit":
+	case "add", "edit", "upsert":
 		fs.StringVar(&o.text, "text", "", "投稿テキスト")
 		fs.StringVar(&o.textFile, "text-file", "", "テキストファイルのパス")
-		fs.StringArrayVar(&o.images, "image", nil, "添付する画像のパス (複数回指定可、editで画像のみ指定すると既存の本文に追記)")
+		if o.action == "upsert" {
+			fs.StringVar(&o.matchLine, "match-line", "", "本文に1行だけ含める識別行 (必須、完全一致でメモ全体を置換)")
+		} else {
+			fs.StringArrayVar(&o.images, "image", nil, "添付する画像のパス (複数回指定可、editで画像のみ指定すると既存の本文に追記)")
+		}
 	case "delete":
 		// タイムスタンプのみ。
 	case "rename":
@@ -138,12 +143,14 @@ func parseOptions(args []string, stdout io.Writer) (options, error) {
 	switch o.action {
 	case "list", "get", "list-tags", "add-tag", "remove-tag", "list-revisions", "get-revision":
 		fs.StringVarP(&o.postNumber, "post-number", "p", "", "記事番号 (--date と併用不可)")
-	case "add", "edit", "delete", "rename", "rollback":
+	case "add", "upsert", "edit", "delete", "rename", "rollback":
 		fs.StringVar(&o.changeReason, "change-reason", "", "esaの変更履歴に記録する理由")
 	}
 	needsTimestamp := o.action == "edit" || o.action == "delete" || o.action == "get"
-	if needsTimestamp || o.action == "add" {
-		fs.StringVarP(&o.timestamp, "timestamp", "t", "", "タイムスタンプID (HHMMSSffffff、add以外は必須)")
+	if needsTimestamp {
+		fs.StringVarP(&o.timestamp, "timestamp", "t", "", "タイムスタンプID (HHMMSSffffff、必須)")
+	} else if o.action == "add" || o.action == "upsert" {
+		fs.StringVarP(&o.timestamp, "timestamp", "t", "", "新規追加時のタイムスタンプID (HHMMSSffffff)")
 	}
 	// pflagは値を省略すると次のオプションを値として消費する。
 	// 例: edit --text --help で本文を「--help」に置換させない。
@@ -175,6 +182,9 @@ func parseOptions(args []string, stdout io.Writer) (options, error) {
 	}
 	if fs.Changed("date") && fs.Changed("post-number") {
 		return o, errors.New("--date と --post-number は併用できません")
+	}
+	if o.action == "upsert" && !fs.Changed("match-line") {
+		return o, errors.New("--match-line が必要です")
 	}
 	if o.action == "rollback" && (!fs.Changed("post-number") || !fs.Changed("expected-revision")) {
 		return o, errors.New("rollback には --post-number と --expected-revision が必要です")

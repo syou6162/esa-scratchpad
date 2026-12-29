@@ -28,6 +28,14 @@ go test -race -count=10 -run 'Test(ConcurrentAddProcesses|ConcurrentAddTagProces
 
 `TestPostIndexReplacementWhileReading` は読み手が `posts.json` を開いたまま別の記事番号で置換します。開いていた読み手は旧版を、新たな読み手は新版を読めることを確認します。
 
+## 識別行を使った定期メモの作成・更新
+
+`TestUpsertLifecycle` は作成・更新・再送時のID、リンク、変更メッセージとリクエストを検証します。`TestConcurrentUpsertProcesses` は、先行プロセスが作成した記事がまだ検索に出ない状態で後続が同じ識別行を指定し、更新するか、同じ本文なら取得だけで終わることを確認します。
+
+```sh
+go test -race -run 'Test(Upsert|ConcurrentUpsert|LockTimeoutBeforeRequests)' ./cmd/esa-scratchpad
+```
+
 ## 一覧・本文とパーマリンク
 
 `TestReadAfterAddAtJSTMidnight` はJSTの午前0時に2件を同時刻で追加し、検索反映前でも採番されたIDで2件目を取得できることを検証します。`TestReadDayWhileWriterHoldsLock` は書き込み中でも状態ファイルを変更せずに読み取れること、`TestReadRejectsUnverifiedTarget` は対象外のカテゴリや不正な記事の本文を出力しないことを確認します。
@@ -69,6 +77,7 @@ go test -race -run 'Test(Rollback|ConcurrentRollback|LockTimeoutBeforeRequests)'
 通常の `go test` で [rapid](https://github.com/flyingmutant/rapid) が各プロパティを100回ずつ検証します。
 
 - `TestEntrySequenceProperty` は検索結果を0件に固定し、追加、編集、削除、改名を組み合わせます。各操作の直後にIDと本文の対応、表示順、記事タイトル、APIへの書き込みを独立したモデルと照合します。
+- `TestUpsertSequenceProperty` は同一時刻で異なる識別行のメモを繰り返し作成・更新します。記事全体、既存ID、パーマリンク、版番号、再送時の書き込みの有無を独立したモデルと照合します。
 - `TestListGetProperty` は記事内の並び順や本文を変えて一覧の降順・先頭行を検証し、選んだIDで取得した本文、時刻、パーマリンクを照合します。
 - `TestTagOperationsProperty` は元のタグや操作を変え、対象外のタグの順序と本文を保ち、変更があるときだけ更新を送ってリビジョン番号が進むことを確認します。
 - `TestListRevisionsProperty` は版番号やAPIの返却順を変えて、更新時刻をJSTで表示し、版番号の降順で要約だけを返すことを確認します。
