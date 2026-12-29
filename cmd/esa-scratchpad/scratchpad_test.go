@@ -49,7 +49,7 @@ func TestDailyPostLifecycle(t *testing.T) {
 		{[]string{"add", "-t", entryID, "--text", "  " + first + "\n"}, entryID, create, initial},
 		{[]string{"add", "-t", entryID, "--text", "追加"}, secondID, updates(added, "エントリ追加"), added},
 		{[]string{"edit", "--timestamp", secondID, "--text", "修正\n・続き"}, secondID, updates(edited, "エントリ修正"), edited},
-		{[]string{"rename", "--name", "今日のメモ"}, "", map[string]any{"name": "今日のメモ", "wip": false, "message": "タイトル変更"}, edited},
+		{[]string{"rename", "--name", "今日のメモ"}, "", map[string]any{"name": "今日のメモ", "message": "タイトル変更"}, edited},
 		{[]string{"delete", "-t", secondID}, secondID, updates(initial, "エントリ削除"), initial},
 		{[]string{"delete", "-t", entryID}, entryID, updates("", "エントリ削除"), ""},
 		{[]string{"add", "-t", entryID, "--text", "再追加"}, entryID, updates(restored, "エントリ追加"), restored},

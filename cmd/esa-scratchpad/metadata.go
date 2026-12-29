@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 
@@ -11,7 +10,7 @@ import (
 
 // 本文を読んでから決めた変更は、ロック取得後の最新版に対してだけ行う。
 // 既にタグが付いている場合も、版が違えば判断をやり直す必要がある。
-func (cmd command) updateMetadata(ctx context.Context, client *esa.Client, post *esa.Post, warn io.Writer) (result, error) {
+func (cmd command) updateMetadata(ctx context.Context, cfg config, post *esa.Post, warn io.Writer) (result, error) {
 	if cmd.expectedRevision != 0 && post.RevisionNumber != cmd.expectedRevision {
 		return result{}, fmt.Errorf("記事 #%d の最新版 (%d) が確認済みのリビジョン %d と一致しません。get-post で内容を確認し直してください", post.Number, post.RevisionNumber, cmd.expectedRevision)
 	}
@@ -20,9 +19,9 @@ func (cmd command) updateMetadata(ctx context.Context, client *esa.Client, post 
 	field := "タグ"
 	if cmd.action == "rename" {
 		field = "タイトル"
-		updated, err = cmd.rename(ctx, client, post)
+		updated, err = cmd.rename(ctx, cfg, post)
 	} else {
-		updated, err = cmd.updateTag(ctx, client, post)
+		updated, err = cmd.updateTag(ctx, cfg.client, post)
 	}
 	if err != nil || !updated.changed {
 		return updated, err
@@ -43,14 +42,8 @@ func (cmd command) updateMetadata(ctx context.Context, client *esa.Client, post 
 	return updated, nil
 }
 
-func (cmd command) rename(ctx context.Context, client *esa.Client, post *esa.Post) (result, error) {
-	// esa-go の UpdatePostName は常に wip=false を送る。
-	if post.WIP {
-		return result{}, errors.New("下書きの公開を避けるためタイトルを変更できません")
-	}
-	renamed, err := client.UpdatePostName(ctx, esa.UpdatePostNameInput{
-		PostNumber: post.Number, Name: cmd.name, Message: cmd.changeMessage("タイトル変更"),
-	})
+func (cmd command) rename(ctx context.Context, cfg config, post *esa.Post) (result, error) {
+	renamed, err := cfg.updatePostName(ctx, post.Number, cmd.name, cmd.changeMessage("タイトル変更"))
 	if err != nil {
 		return result{}, apiError("更新", err)
 	}

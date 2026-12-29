@@ -48,10 +48,10 @@ go test -race -run 'Test(Read|Permalink|ListGet)' ./cmd/esa-scratchpad
 
 `TestGetPostFreshMarkdown` は検索に残る旧版を使わず、時刻IDの重複や手書きの行も含めて全文を取得し、端末表示でだけ制御文字を置換することを確認します。`TestPostMetadataLifecycle` はタイトル変更・タグ追加・タグ削除で版を順に指定し、本文や対象外のタグを保持することを検証します。
 
-`TestConcurrentPostUpdatesAfterTag` は別プロセスのタグ更新で版が進んだときに、後続がロック取得後のGETだけで終了することを確認します。`TestPostMetadataDraft` は改名による下書きの公開を防げることと、タグ更新時にWIPを送らないことを検証します。
+`TestConcurrentPostUpdatesAfterTag` は別プロセスのタグ更新で版が進んだときに、後続がロック取得後のGETだけで終了することを確認します。`TestPostMetadataDraft` は下書きの改名・タグ更新時にWIPを送らないことを検証します。`TestRenamePreservesConcurrentDraft` は、GETの直後に別の編集者が記事を下書きに戻した場合に、改名で再公開せず、変更された本文も残して版の飛びを警告することを確認します。
 
 ```sh
-go test -race -run 'Test(GetPost|PostMetadata|ConcurrentPostUpdatesAfterTag|LockTimeoutBeforeRequests)' ./cmd/esa-scratchpad
+go test -race -run 'Test(GetPost|PostMetadata|Rename|ConcurrentPostUpdatesAfterTag|LockTimeoutBeforeRequests)' ./cmd/esa-scratchpad
 ```
 
 ## 記事のタグ管理

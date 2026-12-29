@@ -151,7 +151,7 @@ func (o options) execute(ctx context.Context, now time.Time, stderr io.Writer) (
 		if err != nil {
 			return result{}, err
 		}
-		return cmd.updateMetadata(ctx, cfg.client, post, stderr)
+		return cmd.updateMetadata(ctx, cfg, post, stderr)
 	case "rollback":
 		return cmd.restore(ctx, cfg, stderr)
 	}
@@ -200,7 +200,7 @@ func (cmd command) apply(ctx context.Context, cfg config, posts dailyPosts) (res
 		return result{}, errors.New("新規作成時にESA_POST_NAMEは空にできません")
 	}
 	if cmd.action == "rename" {
-		return cmd.updateMetadata(ctx, cfg.client, post, posts.warn)
+		return cmd.updateMetadata(ctx, cfg, post, posts.warn)
 	}
 
 	entries, err := parseEntries(post)

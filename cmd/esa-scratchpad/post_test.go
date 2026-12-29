@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
+	"net/http"
 	"os"
 	"reflect"
 	"strings"
@@ -49,7 +51,7 @@ func TestPostMetadataLifecycle(t *testing.T) {
 		write    map[string]any
 	}{
 		{[]string{"rename", "--name", "散歩、卓球", "--change-reason", "話題を反映", "--expected-revision", "9"}, 10,
-			map[string]any{"name": "散歩、卓球", "message": "タイトル変更: 話題を反映", "wip": false}},
+			map[string]any{"name": "散歩、卓球", "message": "タイトル変更: 話題を反映"}},
 		{[]string{"add-tag", "--tag", "卓球", "--expected-revision=10"}, 11,
 			map[string]any{"tags": []any{"月曜日", "手動", "読書", "卓球"}, "message": "タグ更新: 卓球を追加"}},
 		{[]string{"remove-tag", "--tag", "読書", "--expected-revision=11"}, 12,
@@ -90,12 +92,40 @@ func TestPostMetadataDraft(t *testing.T) {
 	t.Setenv(allowedTagsEnv, exampleTags)
 	api.post = dailyPost("下書き", "月曜日")
 	api.post["wip"] = true
-	checkJSONError(t, "下書き", 0, "rename", "-p729", "--expected-revision=1", "--name", "題")
-	checkJSONError(t, "下書き", 0, "rename", "-d", day, "--name", "題")
-	invoke(t, 0, "add-tag", "-p729", "--expected-revision=1", "--tag", "卓球")
-	api.wantRequests(t, getRequest, searchRequest, getRequest, getRequest, updateRequest)
-	if _, sent := api.lastWrite["wip"]; sent || api.post["wip"] != true {
-		t.Fatalf("patch=%v, post=%v", api.lastWrite, api.post)
+	for _, args := range [][]string{
+		{"rename", "-p729", "--expected-revision=1", "--name", "題"},
+		{"rename", "-d", day, "--name", "次の題"},
+		{"add-tag", "-p729", "--expected-revision=3", "--tag", "卓球"},
+	} {
+		invoke(t, 0, args...)
+		if _, sent := api.lastWrite["wip"]; sent || api.post["wip"] != true {
+			t.Fatalf("%v: patch=%v, post=%v", args, api.lastWrite, api.post)
+		}
+	}
+	api.wantRequests(t, getRequest, updateRequest, searchRequest, getRequest, updateRequest, getRequest, updateRequest)
+}
+
+type draftBeforeRename struct{ *fakeESA }
+
+func (api draftBeforeRename) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.Method == http.MethodPatch {
+		// GETの後、別の編集者が下書きに戻して本文を変更した。
+		api.post["wip"], api.post["revision_number"], api.post["body_md"] = true, 10, "編集中"
+	}
+	return api.fakeESA.RoundTrip(req)
+}
+
+func TestRenamePreservesConcurrentDraft(t *testing.T) {
+	api := setupCLI(t)
+	api.post = dailyPost("公開中")
+	api.post["revision_number"], api.post["wip"] = 9, false
+	http.DefaultTransport = draftBeforeRename{api}
+	out, warning := invoke(t, 0, "rename", "-p729", "--expected-revision=9", "--name", "新しい題", "--json")
+	api.wantRequests(t, getRequest, updateRequest)
+	if !reflect.DeepEqual(api.lastWrite, map[string]any{"name": "新しい題", "message": "タイトル変更"}) ||
+		api.post["wip"] != true || api.post["body_md"] != "編集中" || api.post["revision_number"] != 11 ||
+		!json.Valid([]byte(out)) || !strings.Contains(warning, "タイトル") || !strings.Contains(warning, "9 から 11") || !strings.Contains(warning, "再送せず") {
+		t.Fatalf("patch=%v, post=%v, output=%s, warning=%q", api.lastWrite, api.post, out, warning)
 	}
 }
 
@@ -120,6 +150,8 @@ func TestPostMetadataResponse(t *testing.T) {
 	args := []string{"rename", "-p729", "--name", "新しい題", "--expected-revision=9"}
 	for _, tc := range []struct{ response, want string }{
 		{`{"number":730,"revision_number":10}`, "記事番号"},
+		{`{"number":729,"revision_number":10}{}`, "再送せず"},
+		{`{"number":729,"revision_number":10`, "再送せず"},
 		{`{"number":729,"revision_number":10,"category":"別の記事"}`, "カテゴリ"},
 		{`{"number":729,"revision_number":9}`, "再送せず"},
 		{`{"number":729}`, "再送せず"},
@@ -131,12 +163,44 @@ func TestPostMetadataResponse(t *testing.T) {
 		checkJSONError(t, tc.want, 0, args...)
 		api.wantRequests(t, getRequest, updateRequest)
 	}
-	api.requests = nil
-	api.post["revision_number"] = 9
-	api.updateBody = `{"number":729,"revision_number":11,"url":"` + testURL + `"}`
-	out, warning := invoke(t, 0, append(args, "--json")...)
-	if !json.Valid([]byte(out)) || !strings.Contains(warning, "タイトル") || !strings.Contains(warning, "9 から 11") || !strings.Contains(warning, "再送せず") {
-		t.Fatalf("output=%s, warning=%q", out, warning)
+}
+
+func TestRenameHTTPFailure(t *testing.T) {
+	for _, tc := range []struct {
+		status int
+		want   string
+	}{
+		{199, "status 199"},
+		{300, "status 300"},
+		{429, "rate limit exceeded"},
+		{503, "status 503"},
+	} {
+		api := setupCLI(t)
+		api.post = dailyPost("記録")
+		api.writeStatus = tc.status
+		checkJSONError(t, tc.want, 0, "rename", "-p729", "--name", "題")
+		api.wantRequests(t, getRequest, updateRequest)
 	}
+}
+
+type loseRenameResponse struct{ *fakeESA }
+
+func (api loseRenameResponse) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := api.fakeESA.RoundTrip(req)
+	if err == nil && req.Method == http.MethodPatch {
+		resp.Body.Close()
+		return nil, errors.New("lost response: " + testToken)
+	}
+	return resp, err
+}
+
+func TestRenameLostResponse(t *testing.T) {
+	api := setupCLI(t)
+	api.post = dailyPost("本文")
+	http.DefaultTransport = loseRenameResponse{api}
+	checkJSONError(t, "再送せず", 0, "rename", "-p729", "--name", "新しい題", "--expected-revision=1")
 	api.wantRequests(t, getRequest, updateRequest)
+	if api.post["name"] != "新しい題" || api.post["revision_number"] != 2 {
+		t.Fatalf("unexpected post after lost response: %v", api.post)
+	}
 }
