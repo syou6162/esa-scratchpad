@@ -52,7 +52,7 @@ func changeEntry(body, action string, entry scratchpad.Entry) (string, error) {
 				text = text[:sep[0]]
 			}
 			end := textStart + len(text) - len(finalLineEnding.FindString(text))
-			return body[:textStart] + strings.ReplaceAll(entry.Text, "\n", eol) + body[end:], nil
+			return body[:textStart] + lineEnding.ReplaceAllLiteralString(entry.Text, eol) + body[end:], nil
 		}
 	}
 	if action != "add" {
@@ -75,5 +75,5 @@ func changeEntry(body, action string, entry scratchpad.Entry) (string, error) {
 }
 
 func entryBlockMarkdown(entry scratchpad.Entry, eol string) string {
-	return strings.ReplaceAll(scratchpad.Entries{entry}.Body(), "\n", eol)
+	return lineEnding.ReplaceAllLiteralString(scratchpad.Entries{entry}.Body(), eol)
 }

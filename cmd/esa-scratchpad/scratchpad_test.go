@@ -160,6 +160,36 @@ func TestFileAndFlagOverrides(t *testing.T) {
 	}
 }
 
+func TestDailyUpdateCRLFFile(t *testing.T) {
+	const otherID = "130000000000"
+	const text = "日次集計\n1行目\n\n2行目"
+	crlf := func(s string) string { return strings.ReplaceAll(s, "\n", "\r\n") }
+	file := filepath.Join(t.TempDir(), "memo.md")
+	if err := os.WriteFile(file, []byte(crlf(text+"\n")), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, action := range []string{"add", "edit"} {
+		t.Run(action, func(t *testing.T) {
+			api := setupCLI(t)
+			other := entryBlock(otherID, "別のメモ")
+			before := other
+			if action == "edit" {
+				before = entryBlock(entryID, "元の本文") + "\n\n" + other
+			}
+			api.post = dailyPost(crlf(before), "月曜日")
+			invoke(t, 0, action, "-d", day, "-t", entryID, "--text-file", file)
+			if want := crlf(entryBlock(entryID, text) + "\n\n" + other); api.post["body_md"] != want {
+				t.Errorf("body = %q, want %q", api.post["body_md"], want)
+			}
+			out, _ := invoke(t, 0, "get", "-p729", "-t", entryID, "--json")
+			var got struct{ Text string }
+			if err := json.Unmarshal([]byte(out), &got); err != nil || got.Text != text {
+				t.Fatalf("get = %s, want text %q", out, text)
+			}
+		})
+	}
+}
+
 func TestDailyUpdateHandwrittenMarkdown(t *testing.T) {
 	const id = "130000000000"
 	const table = "表\nA|B\n---|---\n1|2"
