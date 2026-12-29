@@ -1,0 +1,185 @@
+package main
+
+import (
+	"encoding/json"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// ヘルプ表示・入力エラー時は記事検索も行わない。
+func setupNoRequests(t *testing.T) {
+	t.Helper()
+	api := setupCLI(t)
+	t.Cleanup(func() {
+		if n := len(api.requests); n != 0 {
+			t.Errorf("unexpected HTTP requests: %d", n)
+		}
+	})
+}
+
+func TestCLIHelp(t *testing.T) {
+	t.Run("command list", func(t *testing.T) {
+		setupNoRequests(t)
+		out, stderr := invoke(t, 0, "help")
+		top, _ := invoke(t, 0, "--help")
+		if out != top || stderr != "" {
+			t.Fatalf("help=%q stderr=%q, want --help output %q", out, stderr, top)
+		}
+		for _, command := range []string{"add", "edit", "delete", "rename"} {
+			if !strings.Contains(out, command) {
+				t.Errorf("missing %s in %q", command, out)
+			}
+		}
+	})
+	for _, tc := range []struct {
+		command, flag, want string
+	}{
+		{"add", "--help", "--text-file"},
+		{"edit", "-h", "--timestamp"},
+		{"delete", "--help", "--timestamp"},
+		{"rename", "-h", "--name"},
+	} {
+		t.Run(tc.command, func(t *testing.T) {
+			setupNoRequests(t)
+			if err := os.Unsetenv("ESA_SCRATCHPAD_ACCESS_TOKEN"); err != nil {
+				t.Fatal(err)
+			}
+			out, stderr := invoke(t, 0, tc.command, tc.flag)
+			alias, aliasErr := invoke(t, 0, "help", tc.command)
+			if !strings.Contains(out, tc.want) || out != alias || stderr != "" || aliasErr != "" {
+				t.Errorf("expected matching help including %q, got %q and %q, stderr=%q %q", tc.want, out, alias, stderr, aliasErr)
+			}
+		})
+	}
+}
+
+func TestCLIUsageErrors(t *testing.T) {
+	const id = "153000123456"
+	for name, args := range map[string][]string{
+		"no command":             {},
+		"unknown command":        {"unknown"},
+		"edit without ID":        {"edit", "--text", "メモ"},
+		"delete without ID":      {"delete"},
+		"rename without name":    {"rename"},
+		"irrelevant name":        {"add", "--name", "メモ"},
+		"irrelevant text":        {"delete", "-t", id, "--text", "メモ"},
+		"duplicate option":       {"add", "--text", "A", "--text", "B"},
+		"duplicate alias":        {"delete", "-t", id, "--timestamp", id},
+		"unexpected argument":    {"add", "--json", "extra"},
+		"text consumes help":     {"edit", "-t", id, "--text", "--help"},
+		"text consumes json":     {"add", "--text", "--json"},
+		"date consumes help":     {"add", "--text", "A", "--date", "-h"},
+		"prefix consumes help":   {"delete", "-t", id, "-c", "--help"},
+		"empty shorthand prefix": {"add", "-c=", "--text", "メモ"},
+		"invalid UTF-8":          {"add", "--text", "\xff"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			setupNoRequests(t)
+			if _, stderr := invoke(t, 2, args...); stderr == "" {
+				t.Error("expected a usage error on stderr")
+			}
+		})
+	}
+}
+
+func checkJSONError(t *testing.T, want string, issues int, args ...string) {
+	t.Helper()
+	_, stderr := invoke(t, 1, append(args, "--json")...)
+	var got struct {
+		Success *bool
+		Action  string
+		Error   string
+		Issues  []string
+	}
+	if err := json.Unmarshal([]byte(stderr), &got); err != nil {
+		t.Fatalf("invalid JSON on stderr %q: %v", stderr, err)
+	}
+	if got.Success == nil || *got.Success || got.Action != args[0] ||
+		!strings.Contains(got.Error, want) || len(got.Issues) != issues {
+		t.Errorf("stderr=%s, want %s error containing %q and %d issues", stderr, args[0], want, issues)
+	}
+}
+
+func TestCLIInputErrors(t *testing.T) {
+	const id = "153000123456"
+	dir := t.TempDir()
+	badFile := filepath.Join(dir, "invalid.txt")
+	if err := os.WriteFile(badFile, []byte{0xff}, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, want string
+		issues     int
+		args       []string
+	}{
+		{"missing text", "指定されていません", 0, []string{"add"}},
+		{"blank text", "空", 0, []string{"edit", "-t", id, "--text", "　\n "}},
+		{"both inputs", "同時", 0, []string{"add", "--text", "A", "--text-file", badFile}},
+		{"explicit empty input", "同時", 0, []string{"add", "--text=", "--text-file", badFile}},
+		{"missing file", "読み込み", 0, []string{"add", "--text-file", filepath.Join(dir, "missing")}},
+		{"file encoding", "UTF-8", 0, []string{"add", "--text-file", badFile}},
+		{"non-leap day", "日付", 0, []string{"add", "--text", "A", "-d", "2026-02-29"}},
+		{"date format", "日付", 0, []string{"rename", "--name", "A", "--date", "2026/01/01"}},
+		{"empty date", "日付", 0, []string{"delete", "-t", id, "--date="}},
+		{"short ID", "タイムスタンプ", 0, []string{"edit", "-t", "1530", "--text", "A"}},
+		{"invalid digit", "タイムスタンプ", 0, []string{"delete", "-t", "1200010xxx00"}},
+		{"invalid hour", "タイムスタンプ", 0, []string{"add", "--text", "A", "-t", "240000000000"}},
+		{"invalid minute", "タイムスタンプ", 0, []string{"delete", "-t", "156000000000"}},
+		{"invalid second", "タイムスタンプ", 0, []string{"delete", "-t", "123460000000"}},
+		{"empty ID", "タイムスタンプ", 0, []string{"add", "--text", "A", "--timestamp="}},
+		{"empty short ID", "タイムスタンプ", 0, []string{"add", "--text", "A", "-t="}},
+		{"empty prefix", "category_prefix", 0, []string{"add", "--text", "A", "-c", ""}},
+		{"invalid override", "category_prefix", 0, []string{"delete", "-t", id, "--category-prefix", "../foo"}},
+		{"trim before validation", "バリデーション", 1, []string{"edit", "-t", id, "--text", " 9:05 実施"}},
+		{"text issues", "バリデーション", 2, []string{"add", "--text", "**太字**\n---"}},
+		{"title issues", "バリデーション", 3, []string{"rename", "--name", "#朝 昼!"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			setupNoRequests(t)
+			checkJSONError(t, tc.want, tc.issues, tc.args...)
+		})
+	}
+}
+
+func TestCLIEnvironment(t *testing.T) {
+	for _, key := range []string{"ESA_TEAM_NAME", "ESA_SCRATCHPAD_ACCESS_TOKEN", "ESA_CATEGORY_PREFIX"} {
+		t.Run(key, func(t *testing.T) {
+			setupNoRequests(t)
+			if err := os.Unsetenv(key); err != nil {
+				t.Fatal(err)
+			}
+			checkJSONError(t, key, 0, "add", "--text", "A", "-c", "別カテゴリ")
+		})
+	}
+	t.Run("invalid prefix even with override", func(t *testing.T) {
+		setupNoRequests(t)
+		t.Setenv("ESA_CATEGORY_PREFIX", "日報//メモ")
+		checkJSONError(t, "category_prefix", 0, "add", "--text", "A", "-c", "別カテゴリ")
+	})
+}
+
+func TestCLIPlainErrors(t *testing.T) {
+	setupNoRequests(t)
+	_, stderr := invoke(t, 1, "add")
+	if !strings.HasPrefix(stderr, "Error:") || !strings.Contains(stderr, "--text") {
+		t.Errorf("missing text error: %q", stderr)
+	}
+	_, stderr = invoke(t, 1, "add", "--text", "**メモ**\n---")
+	if strings.Count(stderr, "Validation: ") != 2 {
+		t.Errorf("want two separate issues on stderr, got %q", stderr)
+	}
+}
+
+func TestWriteJSONFailure(t *testing.T) {
+	r, w := io.Pipe()
+	r.Close()
+	defer w.Close()
+	var stderr strings.Builder
+	code := writeJSON(w, &stderr, map[string]any{"success": true})
+	if code != 1 || !strings.Contains(stderr.String(), io.ErrClosedPipe.Error()) {
+		t.Fatalf("exit=%d, stderr=%q", code, stderr.String())
+	}
+}

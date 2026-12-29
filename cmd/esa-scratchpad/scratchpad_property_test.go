@@ -1,0 +1,120 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"pgregory.net/rapid"
+)
+
+// コマンドを実行するたびに、IDと本文だけを持つ独立したモデルと記事全体を比較する。
+// 同じ秒の狭い範囲からIDを選び、衝突や存在しないIDへの操作も繰り返し発生させる。
+func TestEntrySequenceProperty(t *testing.T) {
+	api := setupCLI(t)
+	rapid.Check(t, func(t *rapid.T) {
+		*api = fakeESA{}
+		model := map[int]string{}
+		title := "ラクガキ帳"
+		hour := rapid.IntRange(0, 23).Draw(t, "hour")
+		id := func(slot int) string { return fmt.Sprintf("%02d3059%06d", hour, slot) }
+		count := rapid.IntRange(2, 12).Draw(t, "operations")
+		for step := 0; step < count; step++ {
+			action := "add"
+			if step > 0 {
+				action = rapid.SampledFrom([]string{"add", "edit", "delete", "rename"}).Draw(t, "command")
+			}
+			slot := rapid.IntRange(0, 3).Draw(t, "slot")
+			if (action == "edit" || action == "delete") && len(model) > 0 && rapid.Bool().Draw(t, "existing") {
+				// 衝突時に自動採番されたIDも操作対象にする。
+				slot = rapid.SampledFrom(slices.Sorted(maps.Keys(model))).Draw(t, "existing slot")
+			}
+			text := fmt.Sprintf("メモ%d", step) + rapid.SampledFrom([]string{"", "\n- 詳細", "\n・日本語🏓", "\n![写真](image.png)", "\n| A | B |\n|---|---|"}).Draw(t, "suffix")
+			args := []string{action, "-d", day, "--json"}
+			if action != "rename" {
+				args = append(args, "-t", id(slot))
+			}
+			if action == "add" || action == "edit" {
+				args = append(args, "--text", text)
+			}
+			_, exists := model[slot]
+			missing := !exists && (action == "edit" || action == "delete")
+			switch action {
+			case "add":
+				for model[slot] != "" {
+					slot++
+				}
+				model[slot] = text
+			case "edit":
+				if exists {
+					model[slot] = text
+				}
+			case "delete":
+				delete(model, slot)
+			case "rename":
+				title = fmt.Sprintf("タイトル%d", step)
+				args = append(args, "--name", title)
+			}
+			api.requests = nil
+			var stdout, stderr strings.Builder
+			code := run(args, &stdout, &stderr)
+			if missing {
+				if code != 1 || stdout.Len() != 0 || !slices.Equal(api.requests, []string{searchRequest}) {
+					t.Fatalf("missing %v: exit %d, requests %v", args, code, api.requests)
+				}
+			} else {
+				op := updateRequest
+				if step == 0 {
+					op = createRequest
+				}
+				if code != 0 || !slices.Equal(api.requests, []string{searchRequest, op}) {
+					t.Fatalf("%v: exit %d, requests %v, err %s", args, code, api.requests, stderr.String())
+				}
+				var response struct {
+					ID string `json:"timestamp_id"`
+				}
+				if err := json.Unmarshal([]byte(stdout.String()), &response); err != nil {
+					t.Fatal(err)
+				}
+				if action != "rename" && response.ID != id(slot) {
+					t.Fatalf("returned %q, want %q", response.ID, id(slot))
+				}
+			}
+			var blocks []string
+			keys := slices.Sorted(maps.Keys(model))
+			slices.Reverse(keys)
+			for _, k := range keys {
+				blocks = append(blocks, entryBlock(id(k), model[k]))
+			}
+			if want := strings.Join(blocks, "\n\n"); api.post["body_md"] != want || api.post["name"] != title {
+				t.Fatalf("step %d %v: got %v, want title=%q body=%q", step, args, api.post, title, want)
+			}
+		}
+	})
+}
+
+func TestWeekdayProperty(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		// 2024-01-01 は月曜日。曜日は既存タグの位置にかかわらず、なければ末尾に1度だけ追加する。
+		days := []string{"月曜日", "火曜日", "水曜日", "木曜日", "金曜日", "土曜日", "日曜日"}
+		offset := rapid.IntRange(0, 3660).Draw(t, "days from Monday")
+		date := time.Date(2024, 1, 1+offset, 0, 0, 0, 0, time.UTC)
+		tags := rapid.SliceOfN(rapid.SampledFrom([]string{"卓球", "日報", "Monday", "日曜日記"}), 0, 10).Draw(t, "tags")
+		want := slices.Clone(tags)
+		if rapid.Bool().Draw(t, "has weekday") {
+			i := rapid.IntRange(0, len(tags)).Draw(t, "position")
+			tags = slices.Insert(tags, i, rapid.SampledFrom(days).Draw(t, "existing weekday"))
+			want = slices.Clone(tags)
+		} else {
+			want = append(want, days[offset%7])
+		}
+		got := withWeekday(tags, date)
+		if !slices.Equal(got, want) || !slices.Equal(withWeekday(got, date), want) {
+			t.Fatalf("withWeekday(%v, %v) = %v, want %v", tags, date, got, want)
+		}
+	})
+}

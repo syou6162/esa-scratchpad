@@ -90,6 +90,8 @@ JSON モード (`--json`):
 
 ## 開発
 
+Go版は `go test ./...` で検証できます。[プロパティベースドテストとミューテーションテストの手順](cmd/esa-scratchpad/TESTING.md)も参照してください。
+
 ```bash
 # フォーマット
 cargo fmt
