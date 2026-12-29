@@ -46,6 +46,14 @@ go test -race -run 'Test(Read|Permalink|ListGet)' ./cmd/esa-scratchpad
 go test -race -run 'Test(Tag|AllowedTags|InvalidAllowedTags)' ./cmd/esa-scratchpad
 ```
 
+## 記事の編集履歴
+
+`TestChangeReasonInRevisionMessage` は新規作成・追記・画像編集・改名・削除で、理由が変更メッセージにだけ入ることを確認します。`TestListRevisionsPage` は記事が移動した場合の一覧の絞り込みとページ送り、`TestRevisionOmitUnsafeDiff` は直前の版が同じカテゴリと確認できない場合の差分の省略を検証します。
+
+```sh
+go test -race -run 'Test(ChangeReason|Revision|ListRevisions|GetRevision)' ./cmd/esa-scratchpad
+```
+
 ## プロパティベースドテスト
 
 通常の `go test` で [rapid](https://github.com/flyingmutant/rapid) が各プロパティを100回ずつ検証します。
@@ -53,6 +61,7 @@ go test -race -run 'Test(Tag|AllowedTags|InvalidAllowedTags)' ./cmd/esa-scratchp
 - `TestEntrySequenceProperty` は検索結果を0件に固定し、追加、編集、削除、改名を組み合わせます。各操作の直後にIDと本文の対応、表示順、記事タイトル、APIへの書き込みを独立したモデルと照合します。
 - `TestListGetProperty` は記事内の並び順や本文を変えて一覧の降順・先頭行を検証し、選んだIDで取得した本文、時刻、パーマリンクを照合します。
 - `TestTagOperationsProperty` は元のタグや操作を変え、対象外のタグの順序と本文を保ち、変更があるときだけ更新を送ってリビジョン番号が進むことを確認します。
+- `TestListRevisionsProperty` は版番号やAPIの返却順を変えて、更新時刻をJSTで表示し、版番号の降順で要約だけを返すことを確認します。
 - `TestWeekdayProperty` は日付とタグを変えながら、既存のタグを保持し、曜日タグがなければ1つだけ追加し、繰り返しても結果が変わらないことを確認します。
 
 試行回数を増やす場合は次のコマンドを使います。失敗した場合はrapidが出力する `-rapid.failfile` または `-rapid.seed` 付きのコマンドで再現し、最小の失敗例を固定テストに加えます。

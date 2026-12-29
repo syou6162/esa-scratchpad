@@ -16,29 +16,35 @@ import (
 )
 
 const (
-	testToken     = "test-access-token"
-	testURL       = "https://demo.esa.io/posts/729"
-	postsPath     = "/v1/teams/demo/posts"
-	searchRequest = "GET " + postsPath
-	getRequest    = "GET " + postsPath + "/729"
-	createRequest = "POST " + postsPath
-	updateRequest = "PATCH " + postsPath + "/729"
+	testToken               = "test-access-token"
+	testURL                 = "https://demo.esa.io/posts/729"
+	postsPath               = "/v1/teams/demo/posts"
+	searchRequest           = "GET " + postsPath
+	getRequest              = "GET " + postsPath + "/729"
+	revisionsRequest        = getRequest + "/revisions"
+	revisionRequest         = revisionsRequest + "/7"
+	previousRevisionRequest = revisionsRequest + "/6"
+	firstRevisionRequest    = revisionsRequest + "/1"
+	createRequest           = "POST " + postsPath
+	updateRequest           = "PATCH " + postsPath + "/729"
 )
 
 // fakeESA は直前の POST/PATCH を記事番号による取得に反映する。
 // searchBody だけを固定すれば検索インデックスの遅延を再現できる。
 // APIの送信内容は esa-go の型を使わず、実際のJSONで検証する。
 type fakeESA struct {
-	requests                             []string
-	query                                string
-	newerChild                           bool
-	post, lastWrite                      map[string]any
-	searchBody, updateBody               string
-	searchReader                         io.Reader
-	searchStatus, getStatus, writeStatus int
-	remaining                            string
-	networkErr                           error
-	timeout                              time.Duration
+	requests                                  []string
+	query                                     string
+	newerChild                                bool
+	post, lastWrite                           map[string]any
+	searchBody, updateBody                    string
+	revisionBody, previousBody, revisionQuery string
+	revisionStatus                            int
+	searchReader                              io.Reader
+	searchStatus, getStatus, writeStatus      int
+	remaining                                 string
+	networkErr                                error
+	timeout                                   time.Duration
 }
 
 // CLIが使う通信をすべてメモリ内で受ける。環境変数とtransportを変えるため並列実行しない。
@@ -99,6 +105,17 @@ func (api *fakeESA) RoundTrip(r *http.Request) (*http.Response, error) {
 		if api.getStatus != 0 {
 			status = api.getStatus
 		} else if api.post == nil {
+			status = http.StatusNotFound
+		}
+	case revisionsRequest, revisionRequest, previousRevisionRequest, firstRevisionRequest:
+		api.revisionQuery = r.URL.RawQuery
+		raw = api.revisionBody
+		if request == previousRevisionRequest {
+			raw = api.previousBody
+		}
+		if api.revisionStatus != 0 {
+			status = api.revisionStatus
+		} else if raw == "" {
 			status = http.StatusNotFound
 		}
 	case createRequest, updateRequest:

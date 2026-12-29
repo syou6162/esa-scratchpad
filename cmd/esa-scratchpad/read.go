@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -11,10 +10,10 @@ import (
 	"github.com/syou6162/esa-go/esa"
 )
 
-func parsePostNumber(raw string) (int, error) {
+func parsePositiveInt(raw, label string) (int, error) {
 	n, err := strconv.ParseUint(raw, 10, strconv.IntSize-1)
 	if err != nil || n == 0 {
-		return 0, errors.New("記事番号は正の整数で指定してください")
+		return 0, fmt.Errorf("%sは正の整数で指定してください", label)
 	}
 	return int(n), nil
 }

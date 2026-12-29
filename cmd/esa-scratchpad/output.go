@@ -25,6 +25,20 @@ func (r result) permalink() string {
 	return entryURL(r.post.URL, r.timestamp)
 }
 
+func (r result) revisionNumber() int {
+	if r.revision != nil {
+		return r.revision.Number
+	}
+	return r.post.RevisionNumber
+}
+
+func jsonTags(tags []string) []string {
+	if tags == nil {
+		return []string{}
+	}
+	return tags
+}
+
 func (r result) jsonData(action string) map[string]any {
 	data := map[string]any{"action": action, "success": true}
 	if action == "list-allowed-tags" {
@@ -33,7 +47,7 @@ func (r result) jsonData(action string) map[string]any {
 	}
 	data["post_number"] = r.post.Number
 	data["post_url"] = r.post.URL
-	data["revision_number"] = r.post.RevisionNumber
+	data["revision_number"] = r.revisionNumber()
 	if !r.timestamp.IsZero() {
 		data["timestamp_id"] = r.timestamp.String()
 	}
@@ -42,11 +56,32 @@ func (r result) jsonData(action string) map[string]any {
 		data["changed"] = r.changed
 		fallthrough
 	case "list-tags":
-		tags := r.post.Tags
-		if tags == nil {
-			tags = []string{}
+		data["tags"] = jsonTags(r.post.Tags)
+	case "list-revisions":
+		h := r.history
+		data["revisions"] = h.revisions
+		data["prev_page"], data["next_page"] = h.prev, h.next
+		if h.page > 0 {
+			data["page"] = h.page
 		}
-		data["tags"] = tags
+		if h.perPage > 0 {
+			data["per_page"] = h.perPage
+		}
+		if h.total > 0 {
+			data["total_count"] = h.total
+		}
+		if h.omitted > 0 {
+			data["omitted_count"] = h.omitted
+		}
+	case "get-revision":
+		rev := r.revision
+		data["updated_at"], data["updated_by"] = rev.UpdatedAt, rev.UpdatedBy
+		data["revision_message"] = rev.Message
+		data["title"], data["tags"] = rev.title, jsonTags(rev.tags)
+		data["body"], data["diff"] = rev.body, rev.diff
+		if rev.diffOmitted {
+			data["diff_omitted"] = true
+		}
 	case "list":
 		data["entries"] = r.entries
 	case "get":
@@ -73,12 +108,16 @@ func (r result) print(w io.Writer, action string) {
 			}
 		}
 		return
-	case "list", "get", "list-tags", "add-tag", "remove-tag":
-		fmt.Fprintf(w, "投稿 #%d (リビジョン %d): %s\n", r.post.Number, r.post.RevisionNumber, terminalText(r.post.URL))
+	case "list", "get", "list-tags", "add-tag", "remove-tag", "list-revisions", "get-revision":
+		fmt.Fprintf(w, "投稿 #%d (リビジョン %d): %s\n", r.post.Number, r.revisionNumber(), terminalText(r.post.URL))
 	default:
 		fmt.Fprintf(w, "✓ %s\n  投稿: %s\n", r.message, terminalText(r.post.URL))
 	}
 	switch action {
+	case "list-revisions":
+		r.history.print(w)
+	case "get-revision":
+		r.revision.print(w)
 	case "list-tags", "add-tag", "remove-tag":
 		if r.message != "" {
 			fmt.Fprintln(w, "✓", r.message)
@@ -108,6 +147,46 @@ func (r result) print(w io.Writer, action string) {
 		if action == "add" || action == "edit" {
 			printPermalink(w, r.permalink())
 		}
+	}
+}
+
+func (rev revisionSummary) print(w io.Writer) {
+	fmt.Fprintf(w, "%d  %s  %s  %q\n", rev.Number, rev.UpdatedAt, terminalText(rev.UpdatedBy), terminalText(rev.Message))
+}
+
+func (h revisionPage) print(w io.Writer) {
+	if len(h.revisions) == 0 {
+		fmt.Fprintln(w, "このページに表示できる履歴はありません")
+	}
+	for _, rev := range h.revisions {
+		rev.print(w)
+	}
+	if h.omitted > 0 {
+		fmt.Fprintf(w, "現在のカテゴリと一致しない版を%d件省略しました\n", h.omitted)
+	}
+	var size string
+	if h.perPage > 0 {
+		size = fmt.Sprintf(" --per-page %d", h.perPage)
+	}
+	if h.prev != nil {
+		fmt.Fprintf(w, "前のページ: --page %d%s\n", *h.prev, size)
+	}
+	if h.next != nil {
+		fmt.Fprintf(w, "次のページ: --page %d%s\n", *h.next, size)
+	}
+}
+
+func (rev revisionDetail) print(w io.Writer) {
+	rev.revisionSummary.print(w)
+	fmt.Fprintln(w, "タイトル:", terminalText(rev.title))
+	fmt.Fprintln(w, "タグ:", terminalText(strings.Join(rev.tags, ", ")))
+	fmt.Fprintln(w, "本文:")
+	fmt.Fprintln(w, displayText(rev.body))
+	if rev.diffOmitted {
+		fmt.Fprintln(w, "直前の版が同じカテゴリであることを確認できないため差分を省略しました")
+	} else if rev.diff != "" {
+		fmt.Fprintln(w, "差分:")
+		fmt.Fprintln(w, terminalText(rev.diff))
 	}
 }
 

@@ -30,9 +30,13 @@ Usage: esa-scratchpad <command> [options]
   list-allowed-tags  追加・削除を許可したタグを一覧表示
   add-tag            記事にタグを追加
   remove-tag         記事からタグを削除
+  list-revisions     記事の変更履歴を新しい順に表示
+  get-revision       指定した版の本文と差分を取得
 
 各コマンドのオプションは esa-scratchpad <command> --help で確認できます。
 `
+
+var jst = time.FixedZone("JST", 9*60*60)
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
@@ -61,7 +65,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	now := time.Now().In(time.FixedZone("JST", 9*60*60))
+	now := time.Now().In(jst)
 	// JSONモードのエラーはstderr全体が1つのJSONになるよう、成功時だけ警告を出す。
 	var warnings strings.Builder
 	warn := stderr
@@ -84,7 +88,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 type options struct {
 	action, date, prefix, timestamp  string
 	text, textFile, name, postNumber string
-	tag                              string
+	tag, changeReason                string
+	revision, page, perPage          string
 	images                           []string
 	json                             bool
 	flags                            *pflag.FlagSet
@@ -102,11 +107,15 @@ func parseOptions(args []string, stdout io.Writer) (options, error) {
 	switch o.action {
 	case "list-allowed-tags":
 		// ローカル設定を表示するだけなので --json のみ。
+	case "list-revisions":
+		fs.StringVar(&o.page, "page", "", "履歴のページ番号 (1以上)")
+		fs.StringVar(&o.perPage, "per-page", "", "1ページの履歴件数 (1〜100)")
+	case "get-revision":
+		fs.StringVarP(&o.revision, "revision-number", "r", "", "リビジョン番号 (必須)")
 	case "add-tag", "remove-tag":
 		fs.StringVar(&o.tag, "tag", "", "タグ名 (必須)")
-		fallthrough
 	case "list", "get", "list-tags":
-		fs.StringVarP(&o.postNumber, "post-number", "p", "", "記事番号 (--date と併用不可)")
+		// 対象記事の指定は共通。
 	case "add", "edit":
 		fs.StringVar(&o.text, "text", "", "投稿テキスト")
 		fs.StringVar(&o.textFile, "text-file", "", "テキストファイルのパス")
@@ -117,6 +126,12 @@ func parseOptions(args []string, stdout io.Writer) (options, error) {
 		fs.StringVar(&o.name, "name", "", "新しいタイトル (必須)")
 	default:
 		return o, fmt.Errorf("不明なコマンド: %s", o.action)
+	}
+	switch o.action {
+	case "list", "get", "list-tags", "add-tag", "remove-tag", "list-revisions", "get-revision":
+		fs.StringVarP(&o.postNumber, "post-number", "p", "", "記事番号 (--date と併用不可)")
+	case "add", "edit", "delete", "rename":
+		fs.StringVar(&o.changeReason, "change-reason", "", "esaの変更履歴に記録する理由")
 	}
 	needsTimestamp := o.action == "edit" || o.action == "delete" || o.action == "get"
 	if needsTimestamp || o.action == "add" {
@@ -133,8 +148,7 @@ func parseOptions(args []string, stdout io.Writer) (options, error) {
 			return o, errors.New("-c の値が必要です")
 		}
 		if arg != "-" && strings.HasPrefix(arg, "-") {
-			switch prev := args[i]; prev {
-			case "--text", "--text-file", "--image", "--name", "--date", "-d", "--category-prefix", "-c", "--timestamp", "-t", "--post-number", "-p", "--tag":
+			if prev := args[i]; takesValue(fs, prev) {
 				return o, fmt.Errorf("%s の値が必要です", prev)
 			}
 		}
@@ -154,6 +168,9 @@ func parseOptions(args []string, stdout io.Writer) (options, error) {
 	if fs.Changed("date") && fs.Changed("post-number") {
 		return o, errors.New("--date と --post-number は併用できません")
 	}
+	if o.action == "get-revision" && !fs.Changed("revision-number") {
+		return o, errors.New("--revision-number が必要です")
+	}
 	if needsTimestamp && !fs.Changed("timestamp") {
 		return o, errors.New("--timestamp が必要です")
 	}
@@ -164,6 +181,17 @@ func parseOptions(args []string, stdout io.Writer) (options, error) {
 		return o, errors.New("--name が必要です")
 	}
 	return o, nil
+}
+
+// 値を要求するフラグは登録情報を使って判定する。--text=--help などは値を指定済み。
+func takesValue(fs *pflag.FlagSet, arg string) bool {
+	var f *pflag.Flag
+	if name, ok := strings.CutPrefix(arg, "--"); ok {
+		f = fs.Lookup(name)
+	} else if len(arg) == 2 && arg[0] == '-' {
+		f = fs.ShorthandLookup(arg[1:])
+	}
+	return f != nil && f.NoOptDefVal == ""
 }
 
 func (o options) printError(w io.Writer, err error) {
