@@ -13,15 +13,14 @@ repos:
         args: ["-shellcheck="]
   - repo: local
     hooks:
-      - id: rustfmt
-        name: rustfmt
-        entry: cargo fmt -- --check
+      - id: gofmt
+        name: gofmt
+        entry: gofmt -w
         language: system
-        types: [rust]
-        pass_filenames: false
-      - id: clippy
-        name: clippy
-        entry: cargo clippy -- -D warnings
+        types: [go]
+      - id: go-vet
+        name: go vet
+        entry: go vet ./...
         language: system
-        types: [rust]
+        files: '(^go[.](mod|sum)$|[.]go$)'
         pass_filenames: false

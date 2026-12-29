@@ -6,9 +6,16 @@
 
 ## インストール
 
+Go 1.26 以上で `main` のCLIをインストールします。
+
 ```bash
-cargo install --git https://github.com/syou6162/esa-scratchpad.git
+go install github.com/syou6162/esa-scratchpad/cmd/esa-scratchpad@main
+esa-scratchpad --help
 ```
+
+インストール先は `go env GOBIN` で確認できます。空の場合は通常 `$(go env GOPATH)/bin` です。このディレクトリを `PATH` に追加してください。
+
+以前のバイナリがある場合は、`command -v esa-scratchpad` で実行されるファイルを確認し、新しいインストール先を `PATH` で優先してください。環境変数と既存の記事はそのまま使えます。
 
 ### 環境変数
 
@@ -90,18 +97,16 @@ JSON モード (`--json`):
 
 ## 開発
 
-Go版は `go test ./...` で検証できます。[プロパティベースドテストとミューテーションテストの手順](cmd/esa-scratchpad/TESTING.md)も参照してください。
+リポジトリのルートで実行します。テストではesaへの通信や投稿は行いません。
 
 ```bash
-# フォーマット
-cargo fmt
-
-# リント
-cargo clippy -- -D warnings
-
-# テスト
-cargo test
+go build ./cmd/esa-scratchpad
+./esa-scratchpad --help
+go vet ./...
+go test ./...
 ```
+
+[テスト手順](cmd/esa-scratchpad/TESTING.md) にCIと同じ検証、プロパティベースドテスト、ミューテーションテストの実行方法をまとめています。
 
 ## ライセンス
 
