@@ -28,6 +28,7 @@ func TestEntryUpdateProperty(t *testing.T) {
 		revision := rapid.IntRange(2, 1000).Draw(t, "revision")
 		*api = fakeESA{post: dailyPost(before, tags...)}
 		api.post["revision_number"] = revision
+		api.post["updated_by"] = map[string]any{"screen_name": "editor"}
 
 		i := rapid.IntRange(0, len(blocks)-1).Draw(t, "target")
 		target := id(len(blocks) - 1 - i)
@@ -55,7 +56,10 @@ func TestEntryUpdateProperty(t *testing.T) {
 		stderr.Reset()
 		code = run(append(args, fmt.Sprintf("--expected-revision=%d", revision)), &out, &stderr)
 		body := strings.Join(blocks, "\n\n")
-		want := map[string]any{"body_md": body, "message": message}
+		want := map[string]any{
+			"body_md": body, "message": message,
+			"original_revision": map[string]any{"body_md": before, "number": float64(revision), "user": "editor"},
+		}
 		var got struct {
 			ID       string `json:"timestamp_id"`
 			Revision int    `json:"revision_number"`

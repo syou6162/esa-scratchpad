@@ -38,6 +38,7 @@ type fakeESA struct {
 	query                                     string
 	newerChild                                bool
 	post, lastWrite                           map[string]any
+	mergeBody                                 func(body string, original map[string]any) string
 	searchBody, updateBody                    string
 	revisionBody, previousBody, revisionQuery string
 	revisionStatus                            int
@@ -145,7 +146,13 @@ func (api *fakeESA) RoundTrip(r *http.Request) (*http.Response, error) {
 			if api.post == nil {
 				return nil, errors.New("update without existing post")
 			}
-			maps.Copy(api.post, api.lastWrite)
+			fields := maps.Clone(api.lastWrite)
+			original, _ := fields["original_revision"].(map[string]any)
+			delete(fields, "original_revision")
+			if api.mergeBody != nil {
+				fields["body_md"] = api.mergeBody(fields["body_md"].(string), original)
+			}
+			maps.Copy(api.post, fields)
 			rev, _ := api.post["revision_number"].(int)
 			api.post["revision_number"] = rev + 1
 		}

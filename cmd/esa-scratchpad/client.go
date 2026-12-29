@@ -119,10 +119,10 @@ func apiError(operation string, err error) error {
 	return fmt.Errorf("API%sエラー: %w", operation, err)
 }
 
-// esa-go の UpdatePostName は常に wip=false を送る。GET の直後に
-// 下書きに戻された場合も公開しないよう、改名は name と message だけを送る。
-func (cfg config) updatePostName(ctx context.Context, number int, name, message string) (*esa.Post, error) {
-	body, err := json.Marshal(map[string]map[string]string{"post": {"name": name, "message": message}})
+// esa-go の UpdatePostName は wip=false を固定し、UpdatePostBodyOnly は
+// original_revision を指定できない。この2操作は更新対象の項目を明示する。
+func (cfg config) patchPost(ctx context.Context, number int, fields map[string]any) (*esa.Post, error) {
+	body, err := json.Marshal(map[string]any{"post": fields})
 	if err != nil {
 		return nil, err
 	}
@@ -133,7 +133,7 @@ func (cfg config) updatePostName(ctx context.Context, number int, name, message 
 	}
 	req.Header.Set("Authorization", "Bearer "+cfg.token)
 	req.Header.Set("Content-Type", "application/json")
-	uncertain := errors.New("タイトルの変更結果を確認できません。再送せず編集履歴を確認してください")
+	uncertain := fmt.Errorf("記事 #%d の更新結果を確認できません。再送せず list-revisions -p %d で履歴を確認してください。-c を使った場合は同じ値を指定してください", number, number)
 	resp, err := cfg.httpClient.Do(req)
 	if err != nil {
 		if errors.Is(err, errRateLimit) {

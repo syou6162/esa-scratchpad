@@ -20,14 +20,16 @@ func (cmd command) updateMetadata(ctx context.Context, cfg config, post *esa.Pos
 	if err != nil || !updated.changed {
 		return updated, err
 	}
-	if err := cmd.checkUpdate(post, updated.post, field, warn); err != nil {
+	if err := checkUpdate(post, updated.post, cmd.expectedRevision, field, warn); err != nil {
 		return result{}, err
 	}
 	return updated, nil
 }
 
 func (cmd command) rename(ctx context.Context, cfg config, post *esa.Post) (result, error) {
-	renamed, err := cfg.updatePostName(ctx, post.Number, cmd.name, cmd.changeMessage("タイトル変更"))
+	renamed, err := cfg.patchPost(ctx, post.Number, map[string]any{
+		"name": cmd.name, "message": cmd.changeMessage("タイトル変更"),
+	})
 	if err != nil {
 		return result{}, apiError("更新", err)
 	}

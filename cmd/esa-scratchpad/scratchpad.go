@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/syou6162/esa-go/esa"
@@ -182,6 +183,10 @@ func (cmd command) apply(ctx context.Context, cfg config, posts dailyPosts) (res
 		return cmd.updateMetadata(ctx, cfg, post, posts.warn)
 	}
 
+	// 番号指定の本文更新で3方向マージができない場合は、画像の送信前に止める。
+	if cmd.postNumber != 0 && (post.RevisionNumber <= 0 || strings.TrimSpace(post.UpdatedBy.ScreenName) == "") {
+		return result{}, errors.New("変更前のリビジョン番号と最終更新者を確認できないため本文を更新できません")
+	}
 	entries, err := parseEntries(post)
 	if err != nil {
 		return result{}, err
@@ -238,16 +243,16 @@ func (cmd command) apply(ctx context.Context, cfg config, posts dailyPosts) (res
 		entries = entries.Delete(entry.TimestampID)
 		message, success = "エントリ削除", "エントリを削除しました"
 	}
-	updated, err := cmd.saveEntries(ctx, cfg.client, post, entries.Body(), cmd.changeMessage(message), posts.warn)
+	updated, err := cmd.saveEntries(ctx, cfg, post, entries.Body(), cmd.changeMessage(message), posts.warn)
 	if err != nil {
 		return result{}, err
 	}
 	return result{post: updated, timestamp: entry.TimestampID, operation: operation, message: success}, nil
 }
 
-func (cmd command) saveEntries(ctx context.Context, client *esa.Client, post *esa.Post, body, message string, warn io.Writer) (*esa.Post, error) {
+func (cmd command) saveEntries(ctx context.Context, cfg config, post *esa.Post, body, message string, warn io.Writer) (*esa.Post, error) {
 	if cmd.postNumber == 0 {
-		updated, err := client.UpdatePost(ctx, esa.UpdatePostInput{
+		updated, err := cfg.client.UpdatePost(ctx, esa.UpdatePostInput{
 			PostNumber: post.Number, BodyMD: body, Message: message, Tags: withWeekday(post.Tags, cmd.date),
 		})
 		if err != nil {
@@ -256,37 +261,39 @@ func (cmd command) saveEntries(ctx context.Context, client *esa.Client, post *es
 		return updated, nil
 	}
 
-	// 番号指定では実行日の曜日や取得時のタグを送らず、対象記事の本文だけを更新する。
-	var status writeStatus
-	updated, err := client.UpdatePostBodyOnly(context.WithValue(ctx, writeStatusKey{}, &status), esa.UpdatePostBodyOnlyInput{
-		PostNumber: post.Number, BodyMD: body, Message: message,
+	// GET 後の別端末の編集を保持するため、整形前の本文をマージの基準にする。
+	// 最後のメモを削除するときも空の body_md を送る。タグや公開状態は送らない。
+	updated, err := cfg.patchPost(ctx, post.Number, map[string]any{
+		"body_md": body, "message": message,
+		"original_revision": map[string]any{
+			"body_md": post.BodyMD, "number": post.RevisionNumber, "user": post.UpdatedBy.ScreenName,
+		},
 	})
 	if err != nil {
-		if status.rejected() {
-			return nil, apiError("更新", err)
-		}
-		// 画像だけの追記などを再送すると、同じ画像が二重に付くおそれがある。
-		return nil, fmt.Errorf("記事 #%d の本文更新結果を確認できません。再送せず list-revisions -p %d で履歴を確認してください。-c を使った場合は同じ値を指定してください", post.Number, post.Number)
+		return nil, apiError("更新", err)
 	}
-	if err := cmd.checkUpdate(post, updated, "本文", warn); err != nil {
+	if updated.Overlapped {
+		return nil, fmt.Errorf("記事 #%d の本文が競合しました。競合した内容が保存されている可能性があります。再送せず get-post と list-revisions で本文と履歴を確認してください", post.Number)
+	}
+	if err := checkUpdate(post, updated, post.RevisionNumber, "本文", warn); err != nil {
 		return nil, err
 	}
 	return updated, nil
 }
 
-func (cmd command) checkUpdate(post, updated *esa.Post, field string, warn io.Writer) error {
+func checkUpdate(post, updated *esa.Post, expectedRevision int, field string, warn io.Writer) error {
 	if updated.Number != post.Number {
 		return fmt.Errorf("%s更新応答の記事番号が対象と異なります。再送せず編集履歴を確認してください", field)
 	}
 	if updated.Category != "" && updated.Category != post.Category {
 		return fmt.Errorf("%s更新応答のカテゴリが対象と異なります。再送せず編集履歴を確認してください", field)
 	}
-	if cmd.expectedRevision != 0 && updated.RevisionNumber <= cmd.expectedRevision {
+	if expectedRevision != 0 && updated.RevisionNumber <= expectedRevision {
 		return fmt.Errorf("記事 #%d の%s更新後の版を確認できません。再送せず編集履歴を確認してください", post.Number, field)
 	}
 	// GET と PATCH の間に別端末から書き込まれても、自動で再送しない。
 	if post.RevisionNumber > 0 && updated.RevisionNumber-post.RevisionNumber > 1 {
-		fmt.Fprintf(warn, "Warning: 記事 #%d の%sは更新済みですが、リビジョンが %d から %d に進みました。別の%s変更を上書きした可能性があります。再送せず編集履歴を確認してください。\n", post.Number, field, post.RevisionNumber, updated.RevisionNumber, field)
+		fmt.Fprintf(warn, "Warning: 記事 #%d の%sは更新済みですが、リビジョンが %d から %d に進みました。別の編集が行われた可能性があります。再送せず更新結果と編集履歴を確認してください。\n", post.Number, field, post.RevisionNumber, updated.RevisionNumber)
 	}
 	return nil
 }
@@ -334,7 +341,7 @@ func checkAfterUpload(ctx context.Context, client *esa.Client, newCategory strin
 		return apiError("再取得", err)
 	}
 	if current.Category != before.Category || current.RevisionNumber != before.RevisionNumber ||
-		current.BodyMD != before.BodyMD || !slices.Equal(current.Tags, before.Tags) {
+		current.UpdatedBy.ScreenName != before.UpdatedBy.ScreenName || current.BodyMD != before.BodyMD || !slices.Equal(current.Tags, before.Tags) {
 		return errors.New("画像のアップロード中に記事が変更されたため更新を中止しました")
 	}
 	return nil

@@ -54,6 +54,8 @@ go test -race -run 'Test(Read|Permalink|ListGet)' ./cmd/esa-scratchpad
 go test -race -run 'Test(EntryUpdate|ImageEditByPostNumber|ConcurrentPostUpdatesAfterTag|LockTimeoutBeforeRequests)' ./cmd/esa-scratchpad
 ```
 
+`TestEntryUpdateConcurrentMerge` は別端末でメモBを変更した直後にメモAを削除するケースを、テスト用のesa APIで再現します。取得した本文・版番号・最終更新者を `original_revision` に指定した場合だけメモBの変更が残ります。`TestEntryUpdateResponse` は競合 (`overlapped: true`) を成功として扱わないことも確認します。
+
 ## 日別記事の全文取得と版を指定した更新
 
 `TestGetPostFreshMarkdown` は検索に残る旧版を使わず、時刻IDの重複や手書きの行も含めて全文を取得し、端末表示でだけ制御文字を置換することを確認します。`TestPostMetadataLifecycle` はタイトル変更・タグ追加・タグ削除で版を順に指定し、本文や対象外のタグを保持することを検証します。
