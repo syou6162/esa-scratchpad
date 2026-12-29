@@ -124,6 +124,8 @@ func (api *fakeESA) RoundTrip(r *http.Request) (*http.Response, error) {
 				return nil, errors.New("update without existing post")
 			}
 			maps.Copy(api.post, api.lastWrite)
+			rev, _ := api.post["revision_number"].(int)
+			api.post["revision_number"] = rev + 1
 		}
 		reply = api.post
 	default:

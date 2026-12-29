@@ -17,15 +17,18 @@ type result struct {
 	post      *esa.Post
 	timestamp scratchpad.TimestampID
 	message   string
+	entries   []entrySummary
+	text      string
 }
 
 type command struct {
-	action    string
-	date      time.Time
-	timestamp scratchpad.TimestampID
-	text      string
-	name      string
-	images    []string
+	action     string
+	date       time.Time
+	postNumber int
+	timestamp  scratchpad.TimestampID
+	text       string
+	name       string
+	images     []string
 }
 
 func (o options) execute(ctx context.Context, now time.Time, stderr io.Writer) (result, error) {
@@ -64,6 +67,15 @@ func (o options) execute(ctx context.Context, now time.Time, stderr io.Writer) (
 		if err != nil {
 			return result{}, fmt.Errorf("日付の形式が不正です (YYYY-MM-DD): %w", err)
 		}
+	}
+	if cmd.action == "list" || cmd.action == "get" {
+		if o.flags.Changed("post-number") {
+			cmd.postNumber, err = parsePostNumber(o.postNumber)
+			if err != nil {
+				return result{}, err
+			}
+		}
+		return cmd.read(ctx, cfg)
 	}
 	// 本文中のアンカーが次のメモと区別できない場合は、保存後に読めなくなる。
 	if cmd.text != "" {
@@ -105,8 +117,25 @@ func (o options) execute(ctx context.Context, now time.Time, stderr io.Writer) (
 	return cmd.apply(ctx, cfg, posts)
 }
 
+const dayPathLayout = "2006/01/02"
+
+func (cmd command) category(prefix string) string {
+	return prefix + "/" + cmd.date.Format(dayPathLayout)
+}
+
+func parseEntries(post *esa.Post) (scratchpad.Entries, error) {
+	if post == nil {
+		return nil, nil
+	}
+	entries, err := scratchpad.ParseEntries(post.BodyMD)
+	if err != nil {
+		return nil, fmt.Errorf("本文パースエラー (IDの重複や区切りを確認してください): %w", err)
+	}
+	return entries, nil
+}
+
 func (cmd command) apply(ctx context.Context, cfg config, posts dailyPosts) (result, error) {
-	category := cfg.prefix + "/" + cmd.date.Format("2006/01/02")
+	category := cmd.category(cfg.prefix)
 	post, err := posts.lookup(ctx, category)
 	if err != nil {
 		return result{}, err
@@ -127,12 +156,9 @@ func (cmd command) apply(ctx context.Context, cfg config, posts dailyPosts) (res
 		return result{post: renamed, message: "タイトルを変更しました"}, nil
 	}
 
-	var entries scratchpad.Entries
-	if post != nil {
-		entries, err = scratchpad.ParseEntries(post.BodyMD)
-		if err != nil {
-			return result{}, fmt.Errorf("本文パースエラー (IDの重複や区切りを確認してください): %w", err)
-		}
+	entries, err := parseEntries(post)
+	if err != nil {
+		return result{}, err
 	}
 	entry, err := cmd.targetEntry(entries)
 	if err != nil {
@@ -189,7 +215,7 @@ func (cmd command) targetEntry(entries scratchpad.Entries) (scratchpad.Entry, er
 			return scratchpad.Entry{}, fmt.Errorf("タイムスタンプIDの採番エラー: %w", err)
 		}
 		return scratchpad.Entry{TimestampID: id, Text: cmd.text}, nil
-	case "edit", "delete":
+	case "edit", "delete", "get":
 		// 同一IDの重複はParseEntriesがエラーにする。
 		entry, found := entries.Find(ts)
 		if !found {

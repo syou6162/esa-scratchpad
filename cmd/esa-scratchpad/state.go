@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 )
@@ -16,7 +17,7 @@ type postRef struct {
 	PendingUntil int64 `json:"pending_until,omitempty"`
 }
 
-func stateDir() (string, error) {
+func stateDirPath() (string, error) {
 	root := os.Getenv("XDG_STATE_HOME")
 	if !filepath.IsAbs(root) {
 		home, err := os.UserHomeDir()
@@ -28,23 +29,41 @@ func stateDir() (string, error) {
 		}
 		root = filepath.Join(home, ".local", "state")
 	}
-	dir := filepath.Join(root, "esa-scratchpad")
+	return filepath.Join(root, "esa-scratchpad"), nil
+}
+
+func stateDir() (string, error) {
+	dir, err := stateDirPath()
+	if err != nil {
+		return "", err
+	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
 	return dir, nil
 }
 
+// Windows でも読み取り中の posts.json を置換できるよう、保存側の
+// Root.Rename と組み合わせて削除共有を許すハンドルを開く。
+func openPostIndex(dir string) (*os.File, error) {
+	return os.OpenInRoot(dir, "posts.json")
+}
+
 // 保存した番号を読み損ねると、作成済みの記事を新規作成しかねない。
 func readPostIndex(dir string) (postIndex, error) {
-	path := filepath.Join(dir, "posts.json")
-	data, err := os.ReadFile(path)
+	f, err := openPostIndex(dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return make(postIndex), nil
 	}
 	if err != nil {
 		return nil, err
 	}
+	data, err := io.ReadAll(f)
+	f.Close()
+	if err != nil {
+		return nil, fmt.Errorf("posts.json の読み込みに失敗しました: %w", err)
+	}
+	path := filepath.Join(dir, "posts.json")
 	var index postIndex
 	if err := json.Unmarshal(data, &index); err != nil {
 		return nil, fmt.Errorf("%s の読み込みに失敗しました: %w", path, err)
@@ -90,5 +109,10 @@ func (index postIndex) save(dir, team, category string, ref postRef) error {
 	if err := errors.Join(writeErr, syncErr, closeErr); err != nil {
 		return err
 	}
-	return os.Rename(f.Name(), filepath.Join(dir, "posts.json"))
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	return root.Rename(filepath.Base(f.Name()), "posts.json")
 }

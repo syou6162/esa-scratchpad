@@ -20,6 +20,8 @@ const usage = `esa.io ラクガキ帳 CLI ツール
 
 Usage: esa-scratchpad <command> [options]
 
+  list     エントリを新しい順に一覧表示
+  get      指定したエントリの本文を取得
   add      エントリを投稿
   edit     エントリを修正
   delete   エントリを削除
@@ -69,28 +71,18 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	if opts.json {
 		fmt.Fprint(stderr, warnings.String())
-		data := map[string]any{
-			"action": opts.action, "success": true,
-			"post_number": res.post.Number, "post_url": res.post.URL,
-		}
-		if !res.timestamp.IsZero() {
-			data["timestamp_id"] = res.timestamp.String()
-		}
-		return writeJSON(stdout, stderr, data)
+		return writeJSON(stdout, stderr, res.jsonData(opts.action))
 	}
-	fmt.Fprintf(stdout, "✓ %s\n  投稿: %s\n", res.message, res.post.URL)
-	if !res.timestamp.IsZero() {
-		fmt.Fprintln(stdout, "  タイムスタンプ:", res.timestamp.DisplayTime())
-	}
+	res.print(stdout, opts.action)
 	return 0
 }
 
 type options struct {
-	action, date, prefix, timestamp string
-	text, textFile, name            string
-	images                          []string
-	json                            bool
-	flags                           *pflag.FlagSet
+	action, date, prefix, timestamp  string
+	text, textFile, name, postNumber string
+	images                           []string
+	json                             bool
+	flags                            *pflag.FlagSet
 }
 
 func parseOptions(args []string, stdout io.Writer) (options, error) {
@@ -101,17 +93,22 @@ func parseOptions(args []string, stdout io.Writer) (options, error) {
 	fs.StringVarP(&o.prefix, "category-prefix", "c", "", "カテゴリプレフィックス")
 	fs.BoolVar(&o.json, "json", false, "JSON形式で出力")
 	switch o.action {
+	case "list", "get":
+		fs.StringVarP(&o.postNumber, "post-number", "p", "", "記事番号 (--date と併用不可)")
 	case "add", "edit":
 		fs.StringVar(&o.text, "text", "", "投稿テキスト")
 		fs.StringVar(&o.textFile, "text-file", "", "テキストファイルのパス")
 		fs.StringArrayVar(&o.images, "image", nil, "添付する画像のパス (複数回指定可、editで画像のみ指定すると既存の本文に追記)")
-		fallthrough
 	case "delete":
-		fs.StringVarP(&o.timestamp, "timestamp", "t", "", "タイムスタンプID (HHMMSSffffff、add以外は必須)")
+		// タイムスタンプのみ。
 	case "rename":
 		fs.StringVar(&o.name, "name", "", "新しいタイトル (必須)")
 	default:
 		return o, fmt.Errorf("不明なコマンド: %s", o.action)
+	}
+	needsTimestamp := o.action == "edit" || o.action == "delete" || o.action == "get"
+	if needsTimestamp || o.action == "add" {
+		fs.StringVarP(&o.timestamp, "timestamp", "t", "", "タイムスタンプID (HHMMSSffffff、add以外は必須)")
 	}
 	// pflagは値を省略すると次のオプションを値として消費する。
 	// 例: edit --text --help で本文を「--help」に置換させない。
@@ -125,7 +122,7 @@ func parseOptions(args []string, stdout io.Writer) (options, error) {
 		}
 		if arg != "-" && strings.HasPrefix(arg, "-") {
 			switch prev := args[i]; prev {
-			case "--text", "--text-file", "--image", "--name", "--date", "-d", "--category-prefix", "-c", "--timestamp", "-t":
+			case "--text", "--text-file", "--image", "--name", "--date", "-d", "--category-prefix", "-c", "--timestamp", "-t", "--post-number", "-p":
 				return o, fmt.Errorf("%s の値が必要です", prev)
 			}
 		}
@@ -142,7 +139,10 @@ func parseOptions(args []string, stdout io.Writer) (options, error) {
 	if fs.NArg() != 0 {
 		return o, fmt.Errorf("不要な引数: %s", fs.Arg(0))
 	}
-	if (o.action == "edit" || o.action == "delete") && !fs.Changed("timestamp") {
+	if fs.Changed("date") && fs.Changed("post-number") {
+		return o, errors.New("--date と --post-number は併用できません")
+	}
+	if needsTimestamp && !fs.Changed("timestamp") {
 		return o, errors.New("--timestamp が必要です")
 	}
 	if o.action == "rename" && !fs.Changed("name") {

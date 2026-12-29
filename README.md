@@ -2,7 +2,7 @@
 
 [esa.io](https://esa.io) のラクガキ帳（日報スクラッチパッド）を操作する CLI ツール。
 
-日付ごとのスクラッチパッド投稿に対して、エントリの追加・編集・削除やタイトル変更を行えます。
+日付ごとの記事でメモを一覧表示・取得・追加・編集・削除できます。各メモのパーマリンクの取得や、記事のタイトル変更にも対応しています。
 
 ## インストール
 
@@ -21,12 +21,35 @@ esa-scratchpad --help
 
 | 変数名 | 必須 | 説明 |
 |--------|------|------|
-| `ESA_SCRATCHPAD_ACCESS_TOKEN` | Yes | esa.io API アクセストークン（write権限が必要） |
+| `ESA_SCRATCHPAD_ACCESS_TOKEN` | Yes | esa.io API アクセストークン (`list` と `get` はread権限、書き込みにはwrite権限も必要) |
 | `ESA_TEAM_NAME` | Yes | esa.io チーム名 |
 | `ESA_CATEGORY_PREFIX` | Yes | カテゴリプレフィックス（例: `日報/ラクガキ帳`） |
 | `ESA_POST_NAME` | No | 投稿名（デフォルト: `ラクガキ帳`） |
 
 ## 使い方
+
+### list / get — メモを探して本文を取得
+
+```bash
+# 今日 (JST) のメモを新しい順に表示
+esa-scratchpad list
+
+# 指定日の一覧から12桁の timestamp_id を選び、同じ日の本文を取得
+esa-scratchpad list --date 2026-05-18 --json
+esa-scratchpad get --date 2026-05-18 --timestamp 153000123456 --json
+
+# 記事番号が分かる場合は検索を省略
+esa-scratchpad list --post-number 12345
+esa-scratchpad get -p 12345 -t 153000123456
+```
+
+`list` のJSONには `entries` 配列が入ります。各メモには時刻 (`display_time`)、12桁のID (`timestamp_id`、`HHMMSSffffff`)、空行を除いた最初の行 (`first_line`、前後の空白を除く)、パーマリンク (`entry_url`) が含まれます。`get` は `--timestamp` (`-t`) が必須で、`first_line` の代わりに画像を含むMarkdown本文全体を `text` で返します。時刻アンカーは本文に含みません。通常表示では改行・タブを除く制御文字と双方向テキストの制御文字を `�` に置き換えます。本文をそのまま取得するには `--json` を使ってください。
+
+記事にメモがない場合は `entries: []`、メモの本文が空の場合は `text: ""` です。記事や指定したIDが見つからない場合はエラーになります。
+
+- 日付指定では保存済みの記事番号を優先し、番号がない場合は日別カテゴリを検索します。本文は記事番号で取り直します。
+- `--post-number` (`-p`、10進の正の整数) は `list` と `get` 専用で、`--date` と併用できません。ローカルの状態ファイルも検索も使わず、カテゴリが `<カテゴリプレフィックス>/YYYY/MM/DD` に一致する記事だけを読み取ります。
+- どちらのコマンドも書き込みロックを取得せず、記事やローカルの状態ファイルを変更しません。
 
 ### add — エントリを投稿
 
@@ -99,22 +122,33 @@ esa-scratchpad edit -t 153000123456 --text-file memo.md --image ./photo.png
 
 ### 出力
 
-通常モード:
+`add` の出力例です。
+
 ```
 ✓ エントリを投稿しました
   投稿: https://yasuhisa.esa.io/posts/12345
   タイムスタンプ: 15:30
+  メモ: https://yasuhisa.esa.io/posts/12345#153000123456
 ```
 
-JSON モード (`--json`):
+`--json` では全コマンドの成功時に記事番号 (`post_number`)、記事URL (`post_url`)、リビジョン番号 (`revision_number`) を返します。`add`、`edit`、`get` はメモの `entry_url` も返します。`delete` と `rename` にはメモのリンクは付きません。esaから記事URLが返らなかった場合、`entry_url` は空文字列になります。
+
 ```json
 {
   "success": true,
   "post_url": "https://yasuhisa.esa.io/posts/12345",
   "post_number": 12345,
+  "revision_number": 3,
   "timestamp_id": "153000123456",
+  "entry_url": "https://yasuhisa.esa.io/posts/12345#153000123456",
   "action": "add"
 }
+```
+
+`add` で指定したIDが既存のメモと重なると、別のIDが割り当てられます。投稿・編集直後の確認には、結果の `post_number` と `timestamp_id` を使ってください。検索への反映を待たずに取得できます。
+
+```bash
+esa-scratchpad get --post-number 12345 --timestamp 153000123456 --json
 ```
 
 ### エージェントから連続で書き込むとき
