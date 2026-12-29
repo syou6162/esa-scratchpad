@@ -46,8 +46,8 @@ func loadConfig(stderr io.Writer) (config, error) {
 		name = "ラクガキ帳"
 	}
 	httpClient := &http.Client{
-		Transport: esaTransport{stderr}, Timeout: 60 * time.Second,
-		// リダイレクト先への画像の再送や、GETの成功をアップロード成功とみなすことを防ぐ。
+		Transport: esaTransport{stderr},
+		// リダイレクト先への添付ファイルの再送や、GETの成功をアップロード成功とみなすことを防ぐ。
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	return config{
@@ -65,6 +65,22 @@ func missingEnv(name, example string) error {
 
 type esaTransport struct {
 	stderr io.Writer
+}
+
+const (
+	apiTimeout    = time.Minute
+	uploadTimeout = 5 * time.Minute
+)
+
+// 本文の読み取りが終わるまで通信の期限を有効にする。
+type deadlineBody struct {
+	io.ReadCloser
+	cancel context.CancelFunc
+}
+
+func (b deadlineBody) Close() error {
+	defer b.cancel()
+	return b.ReadCloser.Close()
 }
 
 var errRateLimit = errors.New("rate limit exceeded")
@@ -86,16 +102,29 @@ func (s writeStatus) rejected() bool {
 }
 
 func (t esaTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	// 画像の送信先はアップロードポリシーで指定される。
+	// 添付ファイルの送信先はアップロードポリシーで指定される。
 	if req.URL.Scheme != "https" {
 		if req.Body != nil {
 			req.Body.Close()
 		}
 		return nil, errors.New("HTTPS以外の送信先は使用できません")
 	}
-	resp, err := http.DefaultTransport.RoundTrip(req)
+	// esa-goは認証付きの記事・アップロードポリシーAPIと、
+	// 認証を付けないストレージへのPOSTで同じhttp.Clientを使う。
+	timeout := apiTimeout
+	if req.Method == http.MethodPost && req.Header.Get("Authorization") == "" {
+		timeout = uploadTimeout
+	}
+	ctx, cancel := context.WithTimeout(req.Context(), timeout)
+	resp, err := http.DefaultTransport.RoundTrip(req.WithContext(ctx))
 	if err != nil {
+		cancel()
 		return nil, err
+	}
+	if resp.Body != nil {
+		resp.Body = deadlineBody{ReadCloser: resp.Body, cancel: cancel}
+	} else {
+		cancel()
 	}
 	if status, ok := req.Context().Value(writeStatusKey{}).(*writeStatus); ok {
 		*status = writeStatus(resp.StatusCode)
