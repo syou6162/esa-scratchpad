@@ -61,12 +61,12 @@ type esaTransport struct {
 
 var errRateLimit = errors.New("rate limit exceeded")
 
-// esa-go のエラー文字列を解析せず、作成リクエスト自身の HTTP ステータスを参照する。
-type createStatusKey struct{}
+// esa-go のエラー文字列を解析せず、書き込みリクエストの HTTP ステータスを参照する。
+type writeStatusKey struct{}
 
-type createStatus int
+type writeStatus int
 
-func (s createStatus) rejected() bool {
+func (s writeStatus) rejected() bool {
 	switch s {
 	case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden,
 		http.StatusNotFound, http.StatusUnprocessableEntity, http.StatusTooManyRequests:
@@ -89,8 +89,8 @@ func (t esaTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	if status, ok := req.Context().Value(createStatusKey{}).(*createStatus); ok {
-		*status = createStatus(resp.StatusCode)
+	if status, ok := req.Context().Value(writeStatusKey{}).(*writeStatus); ok {
+		*status = writeStatus(resp.StatusCode)
 	}
 	// esa-goはレスポンスヘッダーを公開しないため、APIの残量警告をここで出す。
 	remaining, err := strconv.ParseUint(resp.Header.Get("X-RateLimit-Remaining"), 10, 64)

@@ -54,6 +54,16 @@ go test -race -run 'Test(Tag|AllowedTags|InvalidAllowedTags)' ./cmd/esa-scratchp
 go test -race -run 'Test(ChangeReason|Revision|ListRevisions|GetRevision)' ./cmd/esa-scratchpad
 ```
 
+## 日別記事全体の復元
+
+`TestRollback` と `TestRollbackPlain` は、最新版と復元先の下書き・公開状態が異なる両方向で、専用APIに変更メッセージと復元直前のWIPだけを送ることを確認します。`TestConcurrentRollbackAfterTag` では別プロセスのタグ更新が終わるまで復元処理が待ち、確認済みの版と一致しなくなった時点で書き込まずに終了します。
+
+`TestRollbackRechecksBeforeWrite` は復元先の取得中に別経路で変更される場合、`TestRollbackUncertainResult` は復元の応答を失った場合や内容を検証できない場合を再現します。どちらも復元リクエストを再送しません。
+
+```sh
+go test -race -run 'Test(Rollback|ConcurrentRollback|LockTimeoutBeforeRequests)' ./cmd/esa-scratchpad
+```
+
 ## プロパティベースドテスト
 
 通常の `go test` で [rapid](https://github.com/flyingmutant/rapid) が各プロパティを100回ずつ検証します。
@@ -62,6 +72,7 @@ go test -race -run 'Test(ChangeReason|Revision|ListRevisions|GetRevision)' ./cmd
 - `TestListGetProperty` は記事内の並び順や本文を変えて一覧の降順・先頭行を検証し、選んだIDで取得した本文、時刻、パーマリンクを照合します。
 - `TestTagOperationsProperty` は元のタグや操作を変え、対象外のタグの順序と本文を保ち、変更があるときだけ更新を送ってリビジョン番号が進むことを確認します。
 - `TestListRevisionsProperty` は版番号やAPIの返却順を変えて、更新時刻をJSTで表示し、版番号の降順で要約だけを返すことを確認します。
+- `TestRollbackTagsProperty` は現在のタグと復元先のタグを変え、許可外のタグが増減するときだけ拒否し、入力の並びを変更しないことを確認します。
 - `TestWeekdayProperty` は日付とタグを変えながら、既存のタグを保持し、曜日タグがなければ1つだけ追加し、繰り返しても結果が変わらないことを確認します。
 
 試行回数を増やす場合は次のコマンドを使います。失敗した場合はrapidが出力する `-rapid.failfile` または `-rapid.seed` 付きのコマンドで再現し、最小の失敗例を固定テストに加えます。

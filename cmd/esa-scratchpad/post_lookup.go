@@ -100,8 +100,8 @@ func (d dailyPosts) create(ctx context.Context, input esa.CreatePostInput) (*esa
 	if err := d.index.save(d.dir, team, input.Category, pending); err != nil {
 		return nil, err
 	}
-	var status createStatus
-	post, err := d.client.CreatePost(context.WithValue(ctx, createStatusKey{}, &status), input)
+	var status writeStatus
+	post, err := d.client.CreatePost(context.WithValue(ctx, writeStatusKey{}, &status), input)
 	if err != nil {
 		if status.rejected() {
 			if saveErr := d.index.save(d.dir, team, input.Category, postRef{}); saveErr != nil {

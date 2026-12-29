@@ -32,6 +32,7 @@ Usage: esa-scratchpad <command> [options]
   remove-tag         記事からタグを削除
   list-revisions     記事の変更履歴を新しい順に表示
   get-revision       指定した版の本文と差分を取得
+  rollback           記事全体を指定した過去の版に復元
 
 各コマンドのオプションは esa-scratchpad <command> --help で確認できます。
 `
@@ -90,6 +91,7 @@ type options struct {
 	text, textFile, name, postNumber string
 	tag, changeReason                string
 	revision, page, perPage          string
+	expectedRevision                 string
 	images                           []string
 	json                             bool
 	flags                            *pflag.FlagSet
@@ -99,8 +101,10 @@ func parseOptions(args []string, stdout io.Writer) (options, error) {
 	fs := pflag.NewFlagSet("esa-scratchpad "+args[0], pflag.ContinueOnError)
 	fs.SetOutput(stdout)
 	o := options{action: args[0], flags: fs}
-	if o.action != "list-allowed-tags" {
+	if o.action != "list-allowed-tags" && o.action != "rollback" {
 		fs.StringVarP(&o.date, "date", "d", "", "対象日付 (YYYY-MM-DD、デフォルトはJSTの今日)")
+	}
+	if o.action != "list-allowed-tags" {
 		fs.StringVarP(&o.prefix, "category-prefix", "c", "", "カテゴリプレフィックス")
 	}
 	fs.BoolVar(&o.json, "json", false, "JSON形式で出力")
@@ -112,6 +116,10 @@ func parseOptions(args []string, stdout io.Writer) (options, error) {
 		fs.StringVar(&o.perPage, "per-page", "", "1ページの履歴件数 (1〜100)")
 	case "get-revision":
 		fs.StringVarP(&o.revision, "revision-number", "r", "", "リビジョン番号 (必須)")
+	case "rollback":
+		fs.StringVarP(&o.postNumber, "post-number", "p", "", "復元する記事番号 (必須)")
+		fs.StringVarP(&o.revision, "revision-number", "r", "", "記事全体の復元先のリビジョン番号 (必須)")
+		fs.StringVar(&o.expectedRevision, "expected-revision", "", "確認済みの最新リビジョン番号 (必須)")
 	case "add-tag", "remove-tag":
 		fs.StringVar(&o.tag, "tag", "", "タグ名 (必須)")
 	case "list", "get", "list-tags":
@@ -130,7 +138,7 @@ func parseOptions(args []string, stdout io.Writer) (options, error) {
 	switch o.action {
 	case "list", "get", "list-tags", "add-tag", "remove-tag", "list-revisions", "get-revision":
 		fs.StringVarP(&o.postNumber, "post-number", "p", "", "記事番号 (--date と併用不可)")
-	case "add", "edit", "delete", "rename":
+	case "add", "edit", "delete", "rename", "rollback":
 		fs.StringVar(&o.changeReason, "change-reason", "", "esaの変更履歴に記録する理由")
 	}
 	needsTimestamp := o.action == "edit" || o.action == "delete" || o.action == "get"
@@ -168,7 +176,10 @@ func parseOptions(args []string, stdout io.Writer) (options, error) {
 	if fs.Changed("date") && fs.Changed("post-number") {
 		return o, errors.New("--date と --post-number は併用できません")
 	}
-	if o.action == "get-revision" && !fs.Changed("revision-number") {
+	if o.action == "rollback" && (!fs.Changed("post-number") || !fs.Changed("expected-revision")) {
+		return o, errors.New("rollback には --post-number と --expected-revision が必要です")
+	}
+	if (o.action == "get-revision" || o.action == "rollback") && !fs.Changed("revision-number") {
 		return o, errors.New("--revision-number が必要です")
 	}
 	if needsTimestamp && !fs.Changed("timestamp") {

@@ -52,6 +52,9 @@ func (r result) jsonData(action string) map[string]any {
 		data["timestamp_id"] = r.timestamp.String()
 	}
 	switch action {
+	case "rollback":
+		data["restored_from_revision_number"] = r.rollback.target
+		data["previous_revision_number"] = r.rollback.expected
 	case "add-tag", "remove-tag":
 		data["changed"] = r.changed
 		fallthrough
@@ -96,6 +99,10 @@ func (r result) jsonData(action string) map[string]any {
 
 func (r result) print(w io.Writer, action string) {
 	switch action {
+	case "rollback":
+		fmt.Fprintf(w, "✓ 投稿 #%d をリビジョン %d の内容に復元しました (リビジョン %d → %d)\n  投稿: %s\n",
+			r.post.Number, r.rollback.target, r.rollback.expected, r.post.RevisionNumber, terminalText(r.post.URL))
+		return
 	case "list-allowed-tags":
 		if len(r.allowedTags) == 0 {
 			fmt.Fprintln(w, "許可されたタグはありません")

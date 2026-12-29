@@ -104,17 +104,25 @@ func (o options) readRevisions(ctx context.Context, cfg config, cmd command) (re
 	return result{post: post, history: page}, nil
 }
 
-func getRevision(ctx context.Context, client *esa.Client, post *esa.Post, number int) (result, error) {
+func scopedRevision(ctx context.Context, client *esa.Client, post *esa.Post, number int) (*esa.Revision, error) {
 	in := esa.GetRevisionInput{PostNumber: post.Number, RevisionNumber: number}
 	rev, err := client.GetRevision(ctx, in)
 	if errors.Is(err, esa.ErrNotFound) {
-		return result{}, fmt.Errorf("記事 #%d のリビジョン %d が見つかりません", post.Number, number)
+		return nil, fmt.Errorf("記事 #%d のリビジョン %d が見つかりません", post.Number, number)
 	}
 	if err != nil {
-		return result{}, apiError("リビジョン取得", err)
+		return nil, apiError("リビジョン取得", err)
 	}
 	if rev.Category != post.Category {
-		return result{}, errors.New("指定した版は現在の記事と同じカテゴリにありません")
+		return nil, errors.New("指定した版は現在の記事と同じカテゴリにありません")
+	}
+	return rev, nil
+}
+
+func getRevision(ctx context.Context, client *esa.Client, post *esa.Post, number int) (result, error) {
+	rev, err := scopedRevision(ctx, client, post, number)
+	if err != nil {
+		return result{}, err
 	}
 	summary, err := summarizeRevision(*rev)
 	if err != nil {
@@ -127,7 +135,7 @@ func getRevision(ctx context.Context, client *esa.Client, post *esa.Post, number
 	if rev.Diff != "" {
 		detail.diffOmitted = true
 		if number > 1 {
-			in.RevisionNumber = number - 1
+			in := esa.GetRevisionInput{PostNumber: post.Number, RevisionNumber: number - 1}
 			prev, err := client.GetRevision(ctx, in)
 			if err != nil && !errors.Is(err, esa.ErrNotFound) {
 				return result{}, apiError("直前のリビジョン取得", err)

@@ -27,6 +27,7 @@ const (
 	firstRevisionRequest    = revisionsRequest + "/1"
 	createRequest           = "POST " + postsPath
 	updateRequest           = "PATCH " + postsPath + "/729"
+	rollbackRequest         = "POST " + postsPath + "/729/revisions/7/rollback"
 )
 
 // fakeESA は直前の POST/PATCH を記事番号による取得に反映する。
@@ -118,7 +119,7 @@ func (api *fakeESA) RoundTrip(r *http.Request) (*http.Response, error) {
 		} else if raw == "" {
 			status = http.StatusNotFound
 		}
-	case createRequest, updateRequest:
+	case createRequest, updateRequest, rollbackRequest:
 		if api.writeStatus != 0 {
 			status = api.writeStatus
 		}
@@ -133,6 +134,10 @@ func (api *fakeESA) RoundTrip(r *http.Request) (*http.Response, error) {
 			return nil, errors.New("missing post")
 		}
 		api.lastWrite = payload["post"]
+		if request == rollbackRequest {
+			raw = api.updateBody
+			break
+		}
 		if status < 300 {
 			if request == createRequest {
 				api.post = map[string]any{"number": 729, "url": testURL}
