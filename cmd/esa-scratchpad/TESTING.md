@@ -4,8 +4,18 @@
 
 ```sh
 go test ./...
-go test -race -shuffle=on -cover ./...
+```
+
+## Go版のCI
+
+[Go checks](../../.github/workflows/go.yml) は、Goソース、テストデータ、ルートの `go.*`、ワークフロー自身に変更があるPRと `main` へのpushで実行します。手元で同じ検証をする場合は、次の順で実行します。`gofmt -l` の出力は空であることを確認してください。
+
+```sh
+gofmt -l .
+go mod tidy -diff
 go vet ./...
+go build ./...
+go test -count=1 -race -shuffle=on -cover ./...
 ```
 
 ## プロパティベースドテスト
