@@ -18,14 +18,23 @@ func TestUpsertSequenceProperty(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := make(postIndex).save(dir, "demo", category, postRef{Number: 729}); err != nil {
+	// 番号指定では、別の記事を指す日付インデックスに影響されない。
+	const otherDay = "日報/ラクガキ帳/2024/02/29"
+	index := postIndex{"demo": {otherDay: {Number: 728}}}
+	if err := index.save(dir, "demo", category, postRef{Number: 729}); err != nil {
 		t.Fatal(err)
 	}
 	keys := rapid.SampledFrom([]string{"記録ID: A", "記録ID: A1", "記録ID: a"})
 	formats := rapid.SampledFrom([]string{"%s\n予定", "結果\n%s", "観戦\n%s\n詳細🏓"})
 	rapid.Check(t, func(t *rapid.T) {
 		initial := entryBlock(entryID, "手動のメモ\n記録ID: A12")
-		*api = fakeESA{post: dailyPost(initial, "月曜日")}
+		byNumber := rapid.Bool().Draw(t, "by number")
+		target, path, tag := []string{"-d", day}, category, "月曜日"
+		if byNumber {
+			target, path, tag = []string{"--post-number", "729"}, otherDay, "手動"
+		}
+		*api = fakeESA{post: dailyPost(initial, tag)}
+		api.post["category"] = path
 		blocks := []string{initial}
 		body := initial
 		slots := map[string]int{}
@@ -37,6 +46,20 @@ func TestUpsertSequenceProperty(t *testing.T) {
 			if step < steps {
 				key = keys.Draw(t, "key")
 				text = fmt.Sprintf(formats.Draw(t, "format"), key)
+			}
+			args := append([]string{"upsert", "-t", entryID, "--match-line", key, "--text", text, "--json"}, target...)
+			// 同じ本文を再送しても、古い版を指定した場合は unchanged として成功させない。
+			if byNumber && step == steps {
+				api.requests, api.lastWrite = nil, nil
+				var out, stderr strings.Builder
+				code := run(append(args, fmt.Sprintf("--expected-revision=%d", revision-1)), &out, &stderr)
+				if code != 1 || out.Len() != 0 || !strings.Contains(stderr.String(), "最新版") ||
+					!slices.Equal(api.requests, []string{getRequest}) || api.lastWrite != nil {
+					t.Fatalf("stale upsert: exit=%d stderr=%s requests=%v", code, stderr.String(), api.requests)
+				}
+			}
+			if byNumber && rapid.Bool().Draw(t, "with revision") {
+				args = append(args, fmt.Sprintf("--expected-revision=%d", revision))
 			}
 			slot, found := slots[key]
 			operation := "updated"
@@ -58,7 +81,6 @@ func TestUpsertSequenceProperty(t *testing.T) {
 			}
 
 			api.requests, api.lastWrite = nil, nil
-			args := []string{"upsert", "-d", day, "-t", entryID, "--match-line", key, "--text", text, "--json"}
 			var out, stderr strings.Builder
 			code := run(args, &out, &stderr)
 			var got struct {
@@ -81,8 +103,9 @@ func TestUpsertSequenceProperty(t *testing.T) {
 			newestFirst := slices.Clone(blocks)
 			slices.Reverse(newestFirst)
 			body = strings.Join(newestFirst, "\n\n")
-			if api.post["body_md"] != body {
-				t.Fatalf("step %d: body=%q, want %q", step, api.post["body_md"], body)
+			tags, _ := api.post["tags"].([]string)
+			if api.post["body_md"] != body || !slices.Equal(tags, []string{tag}) {
+				t.Fatalf("step %d: body=%q tags=%v, want %q [%s]", step, api.post["body_md"], api.post["tags"], body, tag)
 			}
 		}
 	})

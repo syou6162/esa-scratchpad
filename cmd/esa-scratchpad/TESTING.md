@@ -22,8 +22,10 @@ go test -count=1 -race -shuffle=on -cover ./...
 
 `TestConcurrentAddProcesses` はテストバイナリをもう1プロセス起動し、先行プロセスへの作成応答をパイプで止めます。後続がロック解放を待ち、検索が0件のままでも記事番号で追記して、同一時刻のメモを両方残すことを確認します。`TestCreateProcessKilled` は同じタイミングで先行プロセスを強制終了し、二重作成の防止と検索反映後の復旧を検証します。
 
+`TestAddByNumberWhileSearchLags` は記事作成後に状態ディレクトリを切り替え、検索に反映される前に別端末から記事番号で追記するケースを再現します。`TestEntryUpdateNoCreateByNumber` は `add` と `upsert` で記事がない場合やカテゴリが違う場合に、直接取得だけで終了することを確認します。
+
 ```sh
-go test -race -count=10 -run 'Test(ConcurrentAddProcesses|ConcurrentAddTagProcesses|CreateProcessKilled|AddWhileSearchLags|LockTimeoutBeforeRequests)$' ./cmd/esa-scratchpad
+go test -race -count=10 -run 'Test(ConcurrentAddProcesses|ConcurrentAddTagProcesses|CreateProcessKilled|AddWhileSearchLags|AddByNumberWhileSearchLags|LockTimeoutBeforeRequests)$' ./cmd/esa-scratchpad
 ```
 
 `TestPostIndexReplacementWhileReading` は読み手が `posts.json` を開いたまま別の記事番号で置換します。開いていた読み手は旧版を、新たな読み手は新版を読めることを確認します。
@@ -48,13 +50,13 @@ go test -race -run 'Test(Read|Permalink|ListGet)' ./cmd/esa-scratchpad
 
 `TestEntryUpdateByNumber` は日付別の記事番号を参照できなくても指定した記事を編集でき、最後のメモを削除しても記事とタグが残ることを確認します。`TestEntryUpdateRejectsTarget` は記事やIDが見つからない場合、カテゴリが違う場合、IDが重複する場合の書き込みを検出します。
 
-`TestImageEditByPostNumber` は版が違うときは画像を送らず、画像送信中に記事が変わったときは本文を更新しないことを確認します。`TestEntryUpdateLostResponse` では更新後の応答が失われても再送せず、編集履歴の確認を促すことを検証します。
+`TestImageAddByPostNumber` と `TestImageEditByPostNumber` は版が違うときは画像を送らず、画像送信後に記事を再取得することを確認します。`TestEntryUpdateLostResponse` では更新後の応答が失われても再送せず、編集履歴の確認を促すことを検証します。
 
 ```sh
-go test -race -run 'Test(DailyUpdate|EntryUpdate|ImageEditByPostNumber|ImageFailureDoesNotWrite|UpsertUnchanged|UpsertMergedTarget|ConcurrentPostUpdatesAfterTag|LockTimeoutBeforeRequests)' ./cmd/esa-scratchpad
+go test -race -run 'Test(DailyUpdate|EntryUpdate|Image(Add|Edit)ByPostNumber|ImageFailureDoesNotWrite|UpsertUnchanged|UpsertMergedTarget|ConcurrentPostUpdatesAfterTag|LockTimeoutBeforeRequests)' ./cmd/esa-scratchpad
 ```
 
-`TestEntryUpdateConcurrentMerge` は、15時・18時・12時の順に並んだCRLFの記事で、別端末が15時のメモを変更し、CLIが12時のメモを修正・削除するか19時のメモを追加するケースを再現します。日付指定の `add`、`edit`、`delete`、`upsert` (追加と更新)、記事番号指定の `delete` で、元の全文・版・更新者と、対象外の順序や改行を保った更新本文を検証します。テスト用のesa APIが競合 (`overlapped: true`) を返したときは、再送せず履歴の確認を促します。
+`TestEntryUpdateConcurrentMerge` は、15時・18時・12時の順に並んだCRLFの記事で、別端末が15時のメモを変更し、CLIが12時のメモを修正・削除するか19時のメモを追加するケースを再現します。日付指定の `add`、`edit`、`delete`、`upsert` (追加と更新)、記事番号指定の `add`、`upsert`、`delete` で、元の全文・版・更新者と、対象外の順序や改行を保った更新本文を検証します。テスト用のesa APIが競合 (`overlapped: true`) を返したときは、再送せず履歴の確認を促します。
 
 `TestDailyUpdateMergeBase` は検索結果が古くても番号で再取得したMarkdown全文・版番号・最終更新者を `original_revision` に使うことを確認します。`TestDailyUpdateWeekday` はタグ配列を取得でき、かつ曜日がない場合だけタグを送ることを検証します。
 
@@ -103,7 +105,7 @@ go test -race -run 'Test(Rollback|ConcurrentRollback|LockTimeoutBeforeRequests)'
 通常の `go test` で [rapid](https://github.com/flyingmutant/rapid) が各プロパティを100回ずつ検証します。
 
 - `TestEntrySequenceProperty` は検索結果を0件に固定し、追加、編集、削除、改名を組み合わせます。各操作でIDと本文の対応、表示順、記事タイトル、マージの基準となる直前の版と本文を独立したモデルと照合します。
-- `TestUpsertSequenceProperty` は同一時刻で異なる識別行のメモを繰り返し作成・更新します。記事全体、既存ID、パーマリンク、版番号、再送時の書き込みの有無を独立したモデルと照合します。
+- `TestUpsertSequenceProperty` は日付指定と記事番号指定で、同一時刻で異なる識別行のメモを繰り返し作成・更新します。記事全体、タグ、既存ID、パーマリンク、版番号、再送時の書き込みの有無を独立したモデルと照合します。
 - `TestListGetProperty` は記事内の並び順や本文を変えて一覧の降順・先頭行を検証し、選んだIDで取得した本文、時刻、パーマリンクを照合します。
 - `TestEntryUpdateProperty` は同じ秒のメモを並べ替え、改行コード (LF・CRLF・CR) とメモの間隔を変えます。古い版ではGETだけ、最新の版では対象1件の編集・削除だけが起きることを、送信内容と記事全体で照合します。
 - `TestGetPostProperty` はタイトル、日別カテゴリ、タグ、本文、下書き状態、版番号を変え、GET 1回で同じ版の情報だけをJSONに出力することを確認します。

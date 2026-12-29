@@ -180,6 +180,28 @@ func TestImageUploadAndPost(t *testing.T) {
 	}
 }
 
+func TestImageAddByPostNumber(t *testing.T) {
+	api := setupImageCLI(t)
+	original := entryBlock("130000000000", "別のメモ")
+	api.post = dailyPost(original, "手動")
+	api.post["category"], api.post["revision_number"] = "日報/ラクガキ帳/2024/02/29", 9
+	args := []string{"add", "-p", "729", "-t", entryID, "--image", filepath.Join(api.dir, "a.png")}
+	checkJSONError(t, "最新版", 0, append(args, "--expected-revision=8")...)
+	api.wantRequests(t, getRequest)
+
+	api.requests = nil
+	invoke(t, 0, append(args, "--expected-revision=9")...)
+	api.wantRequests(t, getRequest, "policy a.png", "upload a.png", getRequest, updateRequest)
+	want := map[string]any{
+		"body_md":           entryBlock(entryID, "![画像1](https://images.esa.io/uploads/a.png)") + "\n\n" + original,
+		"message":           "エントリ追加",
+		"original_revision": map[string]any{"body_md": original, "number": float64(9), "user": "editor"},
+	}
+	if !reflect.DeepEqual(api.lastWrite, want) || !reflect.DeepEqual(api.post["tags"], []string{"手動"}) {
+		t.Fatalf("patch=%v, post=%v", api.lastWrite, api.post)
+	}
+}
+
 func TestImageEditByPostNumber(t *testing.T) {
 	other := "\n\n" + entryBlock("130000000000", "別のメモ")
 	original := strings.ReplaceAll(entryBlock(entryID, "元の本文")+other, "\n", "\r\n")

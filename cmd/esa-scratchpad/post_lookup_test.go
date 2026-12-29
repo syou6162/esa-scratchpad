@@ -51,6 +51,32 @@ func TestAddWhileSearchLags(t *testing.T) {
 	}
 }
 
+// 投稿直後に別の端末から同じ時刻で追記する。検索はまだ0件で、記事番号の記録もない。
+func TestAddByNumberWhileSearchLags(t *testing.T) {
+	api := setupCLI(t)
+	api.searchBody = `{"total_count":0,"posts":[]}`
+	invoke(t, 0, "add", "-d", day, "-t", entryID, "--text", "最初")
+	api.wantRequests(t, searchRequest, createRequest)
+
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	api.requests = nil
+	out, stderr := invoke(t, 0, "add", "--post-number", "729", "--expected-revision=1",
+		"-t", entryID, "--text", "別端末", "--json")
+	api.wantRequests(t, getRequest, updateRequest)
+	const next = "153000123457"
+	want := entryBlock(next, "別端末") + "\n\n" + entryBlock(entryID, "最初")
+	if stderr != "" || !strings.Contains(out, testURL+"#"+next) || api.post["body_md"] != want {
+		t.Fatalf("stdout=%s stderr=%q post=%v", out, stderr, api.post)
+	}
+	dir, err := stateDirPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "posts.json")); !os.IsNotExist(err) {
+		t.Fatalf("unexpected posts.json or stat error: %v", err)
+	}
+}
+
 // 検索結果ではなく、番号で取得した最新の未整形の本文・版・更新者を送る。
 func TestDailyUpdateMergeBase(t *testing.T) {
 	api := setupCLI(t)

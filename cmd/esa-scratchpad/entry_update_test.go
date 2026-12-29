@@ -81,6 +81,23 @@ func TestEntryUpdateRejectsTarget(t *testing.T) {
 	}
 }
 
+// 日付指定では記事の作成もできる2コマンドでも、番号指定の失敗時は検索に戻らない。
+func TestEntryUpdateNoCreateByNumber(t *testing.T) {
+	for _, args := range [][]string{
+		{"add", "-p729", "--text", "追記"},
+		{"upsert", "-p729", "--match-line", "集計", "--text", "集計"},
+	} {
+		t.Run(args[0], func(t *testing.T) {
+			api := setupCLI(t)
+			checkJSONError(t, "取得", 0, args...)
+			api.post = dailyPost("")
+			api.post["category"] = category + "/別"
+			checkJSONError(t, "カテゴリ", 0, args...)
+			api.wantRequests(t, getRequest, getRequest)
+		})
+	}
+}
+
 func TestEntryUpdateResponse(t *testing.T) {
 	api := setupCLI(t)
 	args := []string{"delete", "-p729", "-t", entryID, "--expected-revision=1"}
@@ -155,6 +172,8 @@ func TestEntryUpdateConcurrentMerge(t *testing.T) {
 		requests []string
 	}{
 		{"delete by number", []string{"delete", "-p729", "-t", target, "--expected-revision=9"}, other, byNumber},
+		{"add by number", []string{"add", "-p729", "-t", newID, "--text", "追加"}, block(newID, "追加") + gap + before, byNumber},
+		{"upsert by number", []string{"upsert", "-p729", "--expected-revision=9", "--match-line", "日次集計", "--text", "日次集計\n変更後"}, other + gap + block(target, "日次集計\n変更後"), byNumber},
 		{"add", []string{"add", "-d", day, "-t", newID, "--text", "追加"}, block(newID, "追加") + gap + before, byDay},
 		{"edit", []string{"edit", "-d", day, "-t", target, "--text", "変更後"}, other + gap + block(target, "変更後"), byDay},
 		{"delete", []string{"delete", "-d", day, "-t", target}, other, byDay},
