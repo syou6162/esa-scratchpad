@@ -57,6 +57,13 @@ esa-scratchpad delete --timestamp <timestamp_id> --json
 esa-scratchpad rename --name "新しいタイトル" --json
 ```
 
+## 連続投稿・エラー時の扱い
+
+- 同一マシンで書き込むCLIは同じ状態ディレクトリを使う。既定は `~/.local/state/esa-scratchpad/`。絶対パスの `XDG_STATE_HOME` を指定した場合はその直下の `esa-scratchpad/` を使う
+- `scratchpad.lock` と `posts.json` は削除・置換しない。ロックはプロセス終了時に解放される
+- 標準エラー出力のJSONが `error: "lock_timeout"` かつ `retryable: true` のときだけ、対象日を変えずに数秒後に再試行する。繰り返し回数には上限を設ける
+- 作成結果が不明な場合は、記事とメモの有無を確認する。作成済みの警告が出たら再送しない
+
 ## 投稿後の確認・報告
 
 - 投稿完了後、必ずesa.io APIで該当記事を取得し、投稿内容が意図通りに反映されているか確認すること

@@ -20,28 +20,31 @@ const (
 	testURL       = "https://demo.esa.io/posts/729"
 	postsPath     = "/v1/teams/demo/posts"
 	searchRequest = "GET " + postsPath
+	getRequest    = "GET " + postsPath + "/729"
 	createRequest = "POST " + postsPath
 	updateRequest = "PATCH " + postsPath + "/729"
 )
 
-// fakeESA は直前の POST/PATCH を次の検索結果に反映する。
+// fakeESA は直前の POST/PATCH を記事番号による取得に反映する。
+// searchBody だけを固定すれば検索インデックスの遅延を再現できる。
 // APIの送信内容は esa-go の型を使わず、実際のJSONで検証する。
 type fakeESA struct {
-	requests                  []string
-	query                     string
-	newerChild                bool
-	post, lastWrite           map[string]any
-	searchBody                string
-	searchReader              io.Reader
-	searchStatus, writeStatus int
-	remaining                 string
-	networkErr                error
-	timeout                   time.Duration
+	requests                             []string
+	query                                string
+	newerChild                           bool
+	post, lastWrite                      map[string]any
+	searchBody                           string
+	searchReader                         io.Reader
+	searchStatus, getStatus, writeStatus int
+	remaining                            string
+	networkErr                           error
+	timeout                              time.Duration
 }
 
 // CLIが使う通信をすべてメモリ内で受ける。環境変数とtransportを変えるため並列実行しない。
 func setupCLI(t *testing.T) *fakeESA {
 	t.Helper()
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	t.Setenv("ESA_TEAM_NAME", "demo")
 	t.Setenv("ESA_SCRATCHPAD_ACCESS_TOKEN", testToken)
 	t.Setenv("ESA_CATEGORY_PREFIX", "日報/ラクガキ帳")
@@ -89,6 +92,15 @@ func (api *fakeESA) RoundTrip(r *http.Request) (*http.Response, error) {
 			posts = []map[string]any{{"number": 730, "category": category + "/振り返り"}}
 		}
 		reply = map[string]any{"posts": posts, "total_count": len(posts)}
+	case "GET " + postsPath + "/728":
+		status = http.StatusNotFound
+	case getRequest:
+		reply = api.post
+		if api.getStatus != 0 {
+			status = api.getStatus
+		} else if api.post == nil {
+			status = http.StatusNotFound
+		}
 	case createRequest, updateRequest:
 		if api.writeStatus != 0 {
 			status = api.writeStatus

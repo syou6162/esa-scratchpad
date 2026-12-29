@@ -1,6 +1,6 @@
 # CLIのテスト
 
-リポジトリのルートから実行します。テストではHTTPリクエストをメモリ内で受け、書き込んだ記事を次の検索で返します。esaのトークンやテスト用チームは不要です。
+リポジトリのルートから実行します。HTTPリクエストはメモリ内で受け、状態ファイルにはテストごとの一時ディレクトリを使います。esaのトークンやテスト用チームは不要です。
 
 ```sh
 go test ./...
@@ -18,11 +18,19 @@ go build ./...
 go test -count=1 -race -shuffle=on -cover ./...
 ```
 
+## 同時書き込みと検索の反映遅延
+
+`TestConcurrentAddProcesses` はテストバイナリをもう1プロセス起動し、先行プロセスへの作成応答をパイプで止めます。後続がロック解放を待ち、検索が0件のままでも記事番号で追記して、同一時刻のメモを両方残すことを確認します。`TestCreateProcessKilled` は同じタイミングで先行プロセスを強制終了し、二重作成の防止と検索反映後の復旧を検証します。
+
+```sh
+go test -race -count=10 -run 'Test(ConcurrentAddProcesses|CreateProcessKilled|AddWhileSearchLags|LockTimeoutBeforeRequests)$' ./cmd/esa-scratchpad
+```
+
 ## プロパティベースドテスト
 
 通常の `go test` で [rapid](https://github.com/flyingmutant/rapid) が各プロパティを100回ずつ検証します。
 
-- `TestEntrySequenceProperty` は追加、編集、削除、改名を組み合わせ、各操作の直後にIDと本文の対応、表示順、記事タイトル、APIへの書き込みを独立したモデルと照合します。
+- `TestEntrySequenceProperty` は検索結果を0件に固定し、追加、編集、削除、改名を組み合わせます。各操作の直後にIDと本文の対応、表示順、記事タイトル、APIへの書き込みを独立したモデルと照合します。
 - `TestWeekdayProperty` は日付とタグを変えながら、既存のタグを保持し、曜日タグがなければ1つだけ追加し、繰り返しても結果が変わらないことを確認します。
 
 試行回数を増やす場合は次のコマンドを使います。失敗した場合はrapidが出力する `-rapid.failfile` または `-rapid.seed` 付きのコマンドで再現し、最小の失敗例を固定テストに加えます。
