@@ -44,6 +44,16 @@ go test -race -run 'Test(Upsert|ConcurrentUpsert|LockTimeoutBeforeRequests)' ./c
 go test -race -run 'Test(Read|Permalink|ListGet)' ./cmd/esa-scratchpad
 ```
 
+## 日別記事の全文取得と版を指定した更新
+
+`TestGetPostFreshMarkdown` は検索に残る旧版を使わず、時刻IDの重複や手書きの行も含めて全文を取得し、端末表示でだけ制御文字を置換することを確認します。`TestPostMetadataLifecycle` はタイトル変更・タグ追加・タグ削除で版を順に指定し、本文や対象外のタグを保持することを検証します。
+
+`TestConcurrentPostUpdatesAfterTag` は別プロセスのタグ更新で版が進んだときに、後続がロック取得後のGETだけで終了することを確認します。`TestPostMetadataDraft` は改名による下書きの公開を防げることと、タグ更新時にWIPを送らないことを検証します。
+
+```sh
+go test -race -run 'Test(GetPost|PostMetadata|ConcurrentPostUpdatesAfterTag|LockTimeoutBeforeRequests)' ./cmd/esa-scratchpad
+```
+
 ## 記事のタグ管理
 
 `TestTagLifecycle` は追加・削除時の送信項目をタグ配列と変更メッセージに限定し、既にあるタグを追加しても更新を送らないことを確認します。`TestTagOperationsWhileWriterHoldsLock` はメモの書き込み中に一覧だけを取得できることを検証します。テスト内で許可タグを設定するので環境変数の準備は不要です。
@@ -79,6 +89,7 @@ go test -race -run 'Test(Rollback|ConcurrentRollback|LockTimeoutBeforeRequests)'
 - `TestEntrySequenceProperty` は検索結果を0件に固定し、追加、編集、削除、改名を組み合わせます。各操作の直後にIDと本文の対応、表示順、記事タイトル、APIへの書き込みを独立したモデルと照合します。
 - `TestUpsertSequenceProperty` は同一時刻で異なる識別行のメモを繰り返し作成・更新します。記事全体、既存ID、パーマリンク、版番号、再送時の書き込みの有無を独立したモデルと照合します。
 - `TestListGetProperty` は記事内の並び順や本文を変えて一覧の降順・先頭行を検証し、選んだIDで取得した本文、時刻、パーマリンクを照合します。
+- `TestGetPostProperty` はタイトル、日別カテゴリ、タグ、本文、下書き状態、版番号を変え、GET 1回で同じ版の情報だけをJSONに出力することを確認します。
 - `TestTagOperationsProperty` は元のタグや操作を変え、対象外のタグの順序と本文を保ち、変更があるときだけ更新を送ってリビジョン番号が進むことを確認します。
 - `TestListRevisionsProperty` は版番号やAPIの返却順を変えて、更新時刻をJSTで表示し、版番号の降順で要約だけを返すことを確認します。
 - `TestRollbackTagsProperty` は現在のタグと復元先のタグを変え、許可外のタグが増減するときだけ拒否し、入力の並びを変更しないことを確認します。

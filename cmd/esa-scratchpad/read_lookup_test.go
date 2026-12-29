@@ -43,12 +43,14 @@ func TestReadDayWhileWriterHoldsLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	synctest.Test(t, func(t *testing.T) {
-		out, _ := invoke(t, 0, "list", "--date", day, "--json")
-		if !strings.Contains(out, "検索反映前") {
-			t.Fatal(out)
+		for _, action := range []string{"list", "get-post"} {
+			out, _ := invoke(t, 0, action, "--date", day, "--json")
+			if !strings.Contains(out, "検索反映前") {
+				t.Fatal(out)
+			}
 		}
 	})
-	api.wantRequests(t, getRequest)
+	api.wantRequests(t, getRequest, getRequest)
 	if after, err := os.ReadFile(path); err != nil || string(after) != before {
 		t.Fatalf("read changed index: %q, %v", after, err)
 	}
@@ -67,7 +69,9 @@ func TestReadByNumberBypassesLocalState(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, _ := invoke(t, 0, "get", "--post-number", "729", "-c", "別の帳面", "-t", entryID, "--json")
-	api.wantRequests(t, getRequest)
+	invoke(t, 0, "get-post", "-p729", "-c", "別の帳面")
+	invoke(t, 0, "rename", "-p729", "-c", "別の帳面", "--name", "新しい題")
+	api.wantRequests(t, getRequest, getRequest, getRequest, updateRequest)
 	if after, err := os.ReadFile(path); err != nil || string(after) != "{" || !strings.Contains(out, "別の日") {
 		t.Fatalf("index=%q, err=%v, result=%s", after, err, out)
 	}
@@ -96,7 +100,9 @@ func TestReadRejectsUnverifiedTarget(t *testing.T) {
 			api.post["category"] = path
 			ensureError(t, "list", "--post-number", "729")
 			ensureError(t, "get", "--post-number", "729", "-t", entryID)
-			api.wantRequests(t, getRequest, getRequest)
+			ensureError(t, "get-post", "-p729")
+			ensureError(t, "rename", "-p729", "--expected-revision=1", "--name", "新しい題")
+			api.wantRequests(t, getRequest, getRequest, getRequest, getRequest)
 		})
 	}
 	t.Run("ambiguous day", func(t *testing.T) {

@@ -28,7 +28,7 @@ func TestCLIHelp(t *testing.T) {
 		if out != top || stderr != "" {
 			t.Fatalf("help=%q stderr=%q, want --help output %q", out, stderr, top)
 		}
-		for _, command := range []string{"add", "upsert", "edit", "delete", "rename", "list", "get", "list-tags", "list-allowed-tags", "add-tag", "remove-tag", "list-revisions", "get-revision", "rollback"} {
+		for _, command := range []string{"add", "upsert", "edit", "delete", "rename", "list", "get", "get-post", "list-tags", "list-allowed-tags", "add-tag", "remove-tag", "list-revisions", "get-revision", "rollback"} {
 			if !strings.Contains(out, command) {
 				t.Errorf("missing %s in %q", command, out)
 			}
@@ -44,6 +44,7 @@ func TestCLIHelp(t *testing.T) {
 		{"rename", "-h", "--name"},
 		{"list", "-h", "--post-number"},
 		{"get", "--help", "--timestamp"},
+		{"get-post", "--help", "--post-number"},
 		{"list-revisions", "-h", "--per-page"},
 		{"get-revision", "--help", "--revision-number"},
 		{"rollback", "--help", "--expected-revision"},
@@ -71,6 +72,13 @@ func TestCLIUsageErrors(t *testing.T) {
 	for name, args := range map[string][]string{
 		"no command":                {},
 		"get without ID":            {"get", "--post-number", "729"},
+		"timestamp on full post":    {"get-post", "-t", id},
+		"guard on read":             {"get-post", "-p729", "--expected-revision=1"},
+		"date and post":             {"get-post", "-p729", "-d", day},
+		"rename date and post":      {"rename", "--name", "題", "-p729", "-d", day},
+		"guard without post":        {"rename", "--name", "題", "--expected-revision=1"},
+		"guard on date":             {"add-tag", "--tag", "卓球", "-d", day, "--expected-revision=1"},
+		"duplicate guard":           {"remove-tag", "--tag", "卓球", "-p729", "--expected-revision=1", "--expected-revision=2"},
 		"list with timestamp":       {"list", "-t", id},
 		"get with text":             {"get", "--text", "修正", "-t", id},
 		"get with image":            {"get", "-t", id, "--image", "photo.png"},
