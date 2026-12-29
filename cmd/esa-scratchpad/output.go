@@ -52,6 +52,9 @@ func (r result) jsonData(action string) map[string]any {
 		data["timestamp_id"] = r.timestamp.String()
 	}
 	switch action {
+	case "get-post":
+		data["title"], data["category"] = r.post.Name, r.post.Category
+		data["tags"], data["body"], data["wip"] = jsonTags(r.post.Tags), r.post.BodyMD, r.post.WIP
 	case "rollback":
 		data["restored_from_revision_number"] = r.rollback.target
 		data["previous_revision_number"] = r.rollback.expected
@@ -118,12 +121,15 @@ func (r result) print(w io.Writer, action string) {
 			}
 		}
 		return
-	case "list", "get", "list-tags", "add-tag", "remove-tag", "list-revisions", "get-revision":
+	case "list", "get", "get-post", "list-tags", "add-tag", "remove-tag", "list-revisions", "get-revision":
 		fmt.Fprintf(w, "投稿 #%d (リビジョン %d): %s\n", r.post.Number, r.revisionNumber(), terminalText(r.post.URL))
 	default:
 		fmt.Fprintf(w, "✓ %s\n  投稿: %s\n", r.message, terminalText(r.post.URL))
 	}
 	switch action {
+	case "get-post":
+		fmt.Fprintf(w, "カテゴリ: %s\nWIP: %t\n", terminalText(r.post.Category), r.post.WIP)
+		printPostContent(w, r.post.Name, r.post.Tags, r.post.BodyMD)
 	case "list-revisions":
 		r.history.print(w)
 	case "get-revision":
@@ -186,12 +192,16 @@ func (h revisionPage) print(w io.Writer) {
 	}
 }
 
+func printPostContent(w io.Writer, title string, tags []string, body string) {
+	fmt.Fprintln(w, "タイトル:", terminalText(title))
+	fmt.Fprintln(w, "タグ:", terminalText(strings.Join(tags, ", ")))
+	fmt.Fprintln(w, "本文:")
+	fmt.Fprintln(w, displayText(body))
+}
+
 func (rev revisionDetail) print(w io.Writer) {
 	rev.revisionSummary.print(w)
-	fmt.Fprintln(w, "タイトル:", terminalText(rev.title))
-	fmt.Fprintln(w, "タグ:", terminalText(strings.Join(rev.tags, ", ")))
-	fmt.Fprintln(w, "本文:")
-	fmt.Fprintln(w, displayText(rev.body))
+	printPostContent(w, rev.title, rev.tags, rev.body)
 	if rev.diffOmitted {
 		fmt.Fprintln(w, "直前の版が同じカテゴリであることを確認できないため差分を省略しました")
 	} else if rev.diff != "" {

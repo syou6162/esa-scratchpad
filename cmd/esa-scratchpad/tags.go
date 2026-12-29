@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"slices"
 	"strconv"
@@ -159,11 +158,10 @@ func permittedTag(name string) (esa.Tag, error) {
 	return esa.Tag{}, fmt.Errorf("許可されていないタグです。list-allowed-tags で %s を確認してください", allowedTagsKey)
 }
 
-// 既存の書き込みと同じロックを取ってから記事を取得し、最新のタグだけを更新する。
-func (cmd command) updateTag(ctx context.Context, cfg config, warn io.Writer) (result, error) {
-	post, err := cmd.readPost(ctx, cfg)
-	if err != nil {
-		return result{}, err
+func (cmd command) updateTag(ctx context.Context, client *esa.Client, post *esa.Post) (result, error) {
+	// 配列全体を置換するため、版を確認して更新するときはタグ一覧の欠落を空とみなさない。
+	if cmd.expectedRevision != 0 && post.Tags == nil {
+		return result{}, errors.New("タグ一覧を確認できないため更新を中止しました")
 	}
 	name := cmd.tag.String()
 	tags := slices.Clone(post.Tags)
@@ -183,19 +181,11 @@ func (cmd command) updateTag(ctx context.Context, cfg config, warn io.Writer) (r
 		tags = slices.DeleteFunc(tags, func(tag string) bool { return tag == name })
 		operation = "削除"
 	}
-	updated, err := cfg.client.UpdateTags(ctx, esa.UpdateTagsInput{
+	updated, err := client.UpdateTags(ctx, esa.UpdateTagsInput{
 		PostNumber: post.Number, Tags: tags, Message: "タグ更新: " + name + "を" + operation,
 	})
 	if err != nil {
 		return result{}, apiError("タグ更新", err)
-	}
-	if updated.Number != post.Number {
-		return result{}, errors.New("タグ更新応答の記事番号が対象と異なります。再実行前に記事を確認してください")
-	}
-	// esaのタグ更新は配列全体の置換。ロック外の更新が疑われても、
-	// 保存後に自動で再送するとさらに別の変更を消す可能性がある。
-	if post.RevisionNumber > 0 && updated.RevisionNumber-post.RevisionNumber > 1 {
-		fmt.Fprintf(warn, "Warning: 記事 #%d のタグは更新済みですが、リビジョンが %d から %d に進みました。別のタグ変更を上書きした可能性があります。再送せず編集履歴を確認してください。\n", post.Number, post.RevisionNumber, updated.RevisionNumber)
 	}
 	return result{post: updated, changed: true, message: "タグを" + operation + "しました"}, nil
 }

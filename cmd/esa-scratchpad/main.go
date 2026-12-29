@@ -22,6 +22,7 @@ Usage: esa-scratchpad <command> [options]
 
   list               エントリを新しい順に一覧表示
   get                指定したエントリの本文を取得
+  get-post           日別記事の全文・タイトル・タグを取得
   add                エントリを投稿
   upsert             本文中の識別行でエントリを追加または更新
   edit               エントリを修正
@@ -123,7 +124,7 @@ func parseOptions(args []string, stdout io.Writer) (options, error) {
 		fs.StringVar(&o.expectedRevision, "expected-revision", "", "確認済みの最新リビジョン番号 (必須)")
 	case "add-tag", "remove-tag":
 		fs.StringVar(&o.tag, "tag", "", "タグ名 (必須)")
-	case "list", "get", "list-tags":
+	case "list", "get", "get-post", "list-tags":
 		// 対象記事の指定は共通。
 	case "add", "edit", "upsert":
 		fs.StringVar(&o.text, "text", "", "投稿テキスト")
@@ -141,8 +142,13 @@ func parseOptions(args []string, stdout io.Writer) (options, error) {
 		return o, fmt.Errorf("不明なコマンド: %s", o.action)
 	}
 	switch o.action {
-	case "list", "get", "list-tags", "add-tag", "remove-tag", "list-revisions", "get-revision":
+	case "rename", "add-tag", "remove-tag":
+		fs.StringVar(&o.expectedRevision, "expected-revision", "", "確認済みの最新リビジョン番号 (--post-number と併用)")
+		fallthrough
+	case "list", "get", "get-post", "list-tags", "list-revisions", "get-revision":
 		fs.StringVarP(&o.postNumber, "post-number", "p", "", "記事番号 (--date と併用不可)")
+	}
+	switch o.action {
 	case "add", "upsert", "edit", "delete", "rename", "rollback":
 		fs.StringVar(&o.changeReason, "change-reason", "", "esaの変更履歴に記録する理由")
 	}
@@ -188,6 +194,9 @@ func parseOptions(args []string, stdout io.Writer) (options, error) {
 	}
 	if o.action == "rollback" && (!fs.Changed("post-number") || !fs.Changed("expected-revision")) {
 		return o, errors.New("rollback には --post-number と --expected-revision が必要です")
+	}
+	if fs.Changed("expected-revision") && !fs.Changed("post-number") {
+		return o, errors.New("--expected-revision には --post-number が必要です")
 	}
 	if (o.action == "get-revision" || o.action == "rollback") && !fs.Changed("revision-number") {
 		return o, errors.New("--revision-number が必要です")

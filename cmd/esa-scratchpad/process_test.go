@@ -188,12 +188,31 @@ func TestConcurrentUpsertProcesses(t *testing.T) {
 }
 
 func TestConcurrentRollbackAfterTag(t *testing.T) {
+	checkStaleWriteAfterTag(t, "rollback", "-r7")
+}
+
+func TestConcurrentPostUpdatesAfterTag(t *testing.T) {
+	for _, args := range [][]string{
+		{"rename", "--name", "新しいタイトル"},
+		{"add-tag", "--tag", "読書"},
+		{"remove-tag", "--tag", "卓球"},
+	} {
+		t.Run(args[0], func(t *testing.T) {
+			checkStaleWriteAfterTag(t, args...)
+		})
+	}
+}
+
+func checkStaleWriteAfterTag(t *testing.T, args ...string) {
+	t.Helper()
 	api := setupCLI(t)
 	t.Setenv(allowedTagsEnv, exampleTags)
-	// 先行プロセスが版9から版10へ更新。版9を確認していた後続は復元しない。
-	stderr := runConcurrentWrite(t, api, "add-tag", 1, "rollback", "-p729", "-r7", "--expected-revision=9")
+	// 先行プロセスが版9から版10へ更新。版9を確認していた後続は書き込まない。
+	stderr := runConcurrentWrite(t, api, "add-tag", 1, append(args, "-p729", "--expected-revision=9")...)
 	api.wantRequests(t, getRequest)
-	if !strings.Contains(stderr, "最新版") || api.post["revision_number"] != 10 {
+	if !strings.Contains(stderr, "最新版") || api.post["revision_number"] != 10 ||
+		api.post["name"] != "既存のメモ" || api.post["body_md"] != entryBlock(entryID, "記録") ||
+		!reflect.DeepEqual(api.post["tags"], []any{"月曜日", "卓球"}) {
 		t.Fatalf("post=%v, stderr=%q", api.post, stderr)
 	}
 }

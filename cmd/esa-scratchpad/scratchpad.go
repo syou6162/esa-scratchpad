@@ -28,17 +28,18 @@ type result struct {
 }
 
 type command struct {
-	tag          esa.Tag
-	action       string
-	date         time.Time
-	postNumber   int
-	timestamp    scratchpad.TimestampID
-	text         string
-	name         string
-	images       []string
-	changeReason string
-	matchLine    string
-	rollback     rollbackRevisions
+	tag              esa.Tag
+	action           string
+	date             time.Time
+	postNumber       int
+	expectedRevision int
+	timestamp        scratchpad.TimestampID
+	text             string
+	name             string
+	images           []string
+	changeReason     string
+	matchLine        string
+	rollback         rollbackRevisions
 }
 
 func (o options) execute(ctx context.Context, now time.Time, stderr io.Writer) (result, error) {
@@ -96,8 +97,14 @@ func (o options) execute(ctx context.Context, now time.Time, stderr io.Writer) (
 			return result{}, err
 		}
 	}
+	if o.action != "rollback" && o.flags.Changed("expected-revision") {
+		cmd.expectedRevision, err = parsePositiveInt(o.expectedRevision, "確認済みの最新リビジョン番号")
+		if err != nil {
+			return result{}, err
+		}
+	}
 	switch cmd.action {
-	case "list", "get", "list-tags":
+	case "list", "get", "get-post", "list-tags":
 		return cmd.read(ctx, cfg)
 	case "list-revisions", "get-revision":
 		return o.readRevisions(ctx, cfg, cmd)
@@ -135,8 +142,16 @@ func (o options) execute(ctx context.Context, now time.Time, stderr io.Writer) (
 	}
 	defer lock.Close()
 	switch cmd.action {
-	case "add-tag", "remove-tag":
-		return cmd.updateTag(ctx, cfg, stderr)
+	case "add-tag", "remove-tag", "rename":
+		// 日付での改名は従来どおり dailyPosts.lookup で記事番号を保存する。
+		if cmd.action == "rename" && cmd.postNumber == 0 {
+			break
+		}
+		post, err := cmd.readPost(ctx, cfg)
+		if err != nil {
+			return result{}, err
+		}
+		return cmd.updateMetadata(ctx, cfg, post, stderr)
 	case "rollback":
 		return cmd.restore(ctx, cfg, stderr)
 	}
@@ -185,13 +200,7 @@ func (cmd command) apply(ctx context.Context, cfg config, posts dailyPosts) (res
 		return result{}, errors.New("新規作成時にESA_POST_NAMEは空にできません")
 	}
 	if cmd.action == "rename" {
-		renamed, err := cfg.client.UpdatePostName(ctx, esa.UpdatePostNameInput{
-			PostNumber: post.Number, Name: cmd.name, Message: cmd.changeMessage("タイトル変更"),
-		})
-		if err != nil {
-			return result{}, apiError("更新", err)
-		}
-		return result{post: renamed, message: "タイトルを変更しました"}, nil
+		return cmd.updateMetadata(ctx, cfg, post, posts.warn)
 	}
 
 	entries, err := parseEntries(post)

@@ -1,10 +1,14 @@
 package main
 
 import (
+	"bytes"
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"time"
@@ -13,9 +17,11 @@ import (
 )
 
 type config struct {
-	client   *esa.Client
-	prefix   string
-	postName string
+	client     *esa.Client
+	httpClient *http.Client
+	token      string
+	prefix     string
+	postName   string
 }
 
 func loadConfig(stderr io.Writer) (config, error) {
@@ -45,9 +51,11 @@ func loadConfig(stderr io.Writer) (config, error) {
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	return config{
-		client:   esa.NewClient(team, token, esa.WithHTTPClient(httpClient)),
-		prefix:   prefix,
-		postName: name,
+		client:     esa.NewClient(team, token, esa.WithHTTPClient(httpClient)),
+		httpClient: httpClient,
+		token:      token,
+		prefix:     prefix,
+		postName:   name,
 	}, nil
 }
 
@@ -109,4 +117,38 @@ func apiError(operation string, err error) error {
 		err = errRateLimit
 	}
 	return fmt.Errorf("API%sエラー: %w", operation, err)
+}
+
+// esa-go の UpdatePostName は常に wip=false を送る。GET の直後に
+// 下書きに戻された場合も公開しないよう、改名は name と message だけを送る。
+func (cfg config) updatePostName(ctx context.Context, number int, name, message string) (*esa.Post, error) {
+	body, err := json.Marshal(map[string]map[string]string{"post": {"name": name, "message": message}})
+	if err != nil {
+		return nil, err
+	}
+	endpoint := fmt.Sprintf("https://api.esa.io/v1/teams/%s/posts/%d", url.PathEscape(cfg.client.TeamName()), number)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPatch, endpoint, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+cfg.token)
+	req.Header.Set("Content-Type", "application/json")
+	uncertain := errors.New("タイトルの変更結果を確認できません。再送せず編集履歴を確認してください")
+	resp, err := cfg.httpClient.Do(req)
+	if err != nil {
+		if errors.Is(err, errRateLimit) {
+			return nil, errRateLimit
+		}
+		return nil, uncertain
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("status %d: %w", resp.StatusCode, uncertain)
+	}
+	var post esa.Post
+	dec := json.NewDecoder(resp.Body)
+	if dec.Decode(&post) != nil || dec.Decode(&struct{}{}) != io.EOF {
+		return nil, uncertain
+	}
+	return &post, nil
 }
