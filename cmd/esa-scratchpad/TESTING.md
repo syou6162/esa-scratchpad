@@ -23,7 +23,7 @@ go test -count=1 -race -shuffle=on -cover ./...
 `TestConcurrentAddProcesses` はテストバイナリをもう1プロセス起動し、先行プロセスへの作成応答をパイプで止めます。後続がロック解放を待ち、検索が0件のままでも記事番号で追記して、同一時刻のメモを両方残すことを確認します。`TestCreateProcessKilled` は同じタイミングで先行プロセスを強制終了し、二重作成の防止と検索反映後の復旧を検証します。
 
 ```sh
-go test -race -count=10 -run 'Test(ConcurrentAddProcesses|CreateProcessKilled|AddWhileSearchLags|LockTimeoutBeforeRequests)$' ./cmd/esa-scratchpad
+go test -race -count=10 -run 'Test(ConcurrentAddProcesses|ConcurrentAddTagProcesses|CreateProcessKilled|AddWhileSearchLags|LockTimeoutBeforeRequests)$' ./cmd/esa-scratchpad
 ```
 
 `TestPostIndexReplacementWhileReading` は読み手が `posts.json` を開いたまま別の記事番号で置換します。開いていた読み手は旧版を、新たな読み手は新版を読めることを確認します。Windowsでの置換には読み取り時の削除共有と置換時のPOSIXセマンティクスが必要です。
@@ -39,6 +39,8 @@ go test -race -run 'Test(Read|Permalink|ListGet)' ./cmd/esa-scratchpad
 ## 記事のタグ管理
 
 `TestTagLifecycle` は追加・削除時の送信項目をタグ配列と変更メッセージに限定し、既にあるタグを追加しても更新を送らないことを確認します。`TestTagOperationsWhileWriterHoldsLock` はメモの書き込み中に一覧だけを取得できることを検証します。テスト内で許可タグを設定するので環境変数の準備は不要です。
+
+`TestConcurrentAddTagProcesses` は同じ状態ディレクトリを使う2プロセスで別々のタグを追加し、両方とも残ることを確認します。`TestTagConcurrentUpdateWarning` は別経路の更新でリビジョン番号が飛ぶ場合を再現し、成功時のJSONを保ったまま警告し、自動再送しないことを確認します。
 
 ```sh
 go test -race -run 'Test(Tag|AllowedTags|InvalidAllowedTags)' ./cmd/esa-scratchpad

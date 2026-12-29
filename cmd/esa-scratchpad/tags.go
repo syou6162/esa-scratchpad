@@ -6,9 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
+	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/syou6162/esa-go/esa"
@@ -71,8 +74,49 @@ func loadAllowedTags() ([]allowedTag, error) {
 	return parseAllowedTags(raw)
 }
 
-func parseAllowedTags(raw string) ([]allowedTag, error) {
+// encoding/json は単独のサロゲートを U+FFFD に置き換える。許可タグが別の
+// 名前に変わらないよう、デコード前に JSON の Unicode エスケープを確認する。
+func validTagEncoding(raw string) bool {
 	if !utf8.ValidString(raw) {
+		return false
+	}
+	for {
+		_, escape, found := strings.Cut(raw, `\`)
+		if !found {
+			return true
+		}
+		if escape == "" {
+			return false
+		}
+		if escape[0] != 'u' {
+			// \\ は文字としてのバックスラッシュ。直後の u は通常の文字。
+			raw = escape[1:]
+			continue
+		}
+		if len(escape) < 5 {
+			return false
+		}
+		first, err := strconv.ParseUint(escape[1:5], 16, 16)
+		if err != nil {
+			return false
+		}
+		raw = escape[5:]
+		if !utf16.IsSurrogate(rune(first)) {
+			continue
+		}
+		if len(raw) < 6 || !strings.HasPrefix(raw, `\u`) {
+			return false
+		}
+		second, err := strconv.ParseUint(raw[2:6], 16, 16)
+		if err != nil || utf16.DecodeRune(rune(first), rune(second)) == utf8.RuneError {
+			return false
+		}
+		raw = raw[6:]
+	}
+}
+
+func parseAllowedTags(raw string) ([]allowedTag, error) {
+	if !validTagEncoding(raw) {
 		return nil, fmt.Errorf("%s に正しいUTF-8のJSONを指定してください", allowedTagsKey)
 	}
 	var tags []allowedTag
@@ -116,7 +160,7 @@ func permittedTag(name string) (esa.Tag, error) {
 }
 
 // 既存の書き込みと同じロックを取ってから記事を取得し、最新のタグだけを更新する。
-func (cmd command) updateTag(ctx context.Context, cfg config) (result, error) {
+func (cmd command) updateTag(ctx context.Context, cfg config, warn io.Writer) (result, error) {
 	post, err := cmd.readPost(ctx, cfg)
 	if err != nil {
 		return result{}, err
@@ -147,6 +191,11 @@ func (cmd command) updateTag(ctx context.Context, cfg config) (result, error) {
 	}
 	if updated.Number != post.Number {
 		return result{}, errors.New("タグ更新応答の記事番号が対象と異なります。再実行前に記事を確認してください")
+	}
+	// esaのタグ更新は配列全体の置換。ロック外の更新が疑われても、
+	// 保存後に自動で再送するとさらに別の変更を消す可能性がある。
+	if post.RevisionNumber > 0 && updated.RevisionNumber-post.RevisionNumber > 1 {
+		fmt.Fprintf(warn, "Warning: 記事 #%d のタグは更新済みですが、リビジョンが %d から %d に進みました。別のタグ変更を上書きした可能性があります。再送せず編集履歴を確認してください。\n", post.Number, post.RevisionNumber, updated.RevisionNumber)
 	}
 	return result{post: updated, changed: true, message: "タグを" + operation + "しました"}, nil
 }

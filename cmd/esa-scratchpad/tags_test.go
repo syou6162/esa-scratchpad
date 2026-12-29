@@ -181,3 +181,71 @@ func TestTagUpdateResponse(t *testing.T) {
 	checkJSONError(t, "記事番号", 0, "remove-tag", "--tag", "読書", "-p", "729")
 	api.wantRequests(t, getRequest, updateRequest, getRequest, updateRequest)
 }
+
+func TestTagConcurrentUpdateWarning(t *testing.T) {
+	api := setupCLI(t)
+	t.Setenv(allowedTagsEnv, exampleTags)
+	for _, tc := range []struct {
+		before, after int
+		warn          bool
+	}{
+		{7, 8, false},
+		{7, 9, true},
+		{0, 9, false},
+	} {
+		api.requests = nil
+		api.post = dailyPost("", "手動")
+		api.post["revision_number"] = tc.before
+		// 別経路の書き込みで、GETからPATCHの応答までに版が飛ぶケース。
+		resp := dailyPost("", "手動", "読書")
+		resp["revision_number"] = tc.after
+		raw, err := json.Marshal(resp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		api.updateBody = string(raw)
+		out, warning := invoke(t, 0, "add-tag", "-p", "729", "--tag", "読書", "--json")
+		api.wantRequests(t, getRequest, updateRequest)
+		if !json.Valid([]byte(out)) || !strings.Contains(out, `"changed": true`) {
+			t.Fatalf("%+v: stdout=%q", tc, out)
+		}
+		if tc.warn {
+			if !strings.Contains(warning, "7 から 9") || !strings.Contains(warning, "履歴") {
+				t.Fatalf("expected revision warning, got %q", warning)
+			}
+		} else if warning != "" {
+			t.Fatalf("%+v: unexpected warning %q", tc, warning)
+		}
+	}
+}
+
+func TestTagEncodingBoundaries(t *testing.T) {
+	for _, raw := range []string{`\`, `\u000`, `\u00ZZ`, `\uD800\uDC0`, `\uD800\uZZZZ`, `\uD80012dc00`} {
+		if validTagEncoding(raw) {
+			t.Errorf("invalid escape %q accepted", raw)
+		}
+	}
+	for _, raw := range []string{`\u1234`, `\uD800\uDC00`, `\udbff\udfff`, `\\ud800`} {
+		if !validTagEncoding(raw) {
+			t.Errorf("valid escape %q rejected", raw)
+		}
+	}
+}
+
+func TestAllowedTagUnicodeEscapes(t *testing.T) {
+	setupNoRequests(t)
+	for _, raw := range []string{
+		`[{"name":"卓\ud800球"}]`, `[{"name":"\udc00"}]`, `[{"name":"\uDBFF\uD800"}]`,
+		`[{"name":"\uDC00\uD800"}]`, `[{"name":"\uD800\u0041"}]`, `[{"name":"卓球","description":"\uDFFF"}]`,
+		`[{"name":"\\\ud800"}]`, `[{"name":"\ud800\\udc00"}]`, `[{"name":"\ud800"}]`,
+	} {
+		t.Setenv(allowedTagsEnv, raw)
+		checkJSONError(t, allowedTagsEnv, 0, "list-allowed-tags")
+		checkJSONError(t, allowedTagsEnv, 0, "remove-tag", "--tag", "卓�球", "-p", "729")
+	}
+	t.Setenv(allowedTagsEnv, `[{"name":"\u5353\u7403\uD83c\uDFd3"},{"name":"\\ud800"},{"name":"\ufffd"}]`)
+	out, _ := invoke(t, 0, "list-allowed-tags")
+	if out != "卓球🏓\n\\ud800\n�\n" {
+		t.Fatal(out)
+	}
+}

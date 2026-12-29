@@ -120,7 +120,7 @@ func (o options) execute(ctx context.Context, now time.Time, stderr io.Writer) (
 	}
 	defer lock.Close()
 	if cmd.action == "add-tag" || cmd.action == "remove-tag" {
-		return cmd.updateTag(ctx, cfg)
+		return cmd.updateTag(ctx, cfg, stderr)
 	}
 	index, err := readPostIndex(dir)
 	if err != nil {
