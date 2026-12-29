@@ -88,6 +88,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 type options struct {
 	action, date, prefix, timestamp string
 	text, textFile, name            string
+	images                          []string
 	json                            bool
 	flags                           *pflag.FlagSet
 }
@@ -103,6 +104,7 @@ func parseOptions(args []string, stdout io.Writer) (options, error) {
 	case "add", "edit":
 		fs.StringVar(&o.text, "text", "", "投稿テキスト")
 		fs.StringVar(&o.textFile, "text-file", "", "テキストファイルのパス")
+		fs.StringArrayVar(&o.images, "image", nil, "添付する画像のパス (複数回指定可、editで画像のみ指定すると既存の本文に追記)")
 		fallthrough
 	case "delete":
 		fs.StringVarP(&o.timestamp, "timestamp", "t", "", "タイムスタンプID (HHMMSSffffff、add以外は必須)")
@@ -123,13 +125,13 @@ func parseOptions(args []string, stdout io.Writer) (options, error) {
 		}
 		if arg != "-" && strings.HasPrefix(arg, "-") {
 			switch prev := args[i]; prev {
-			case "--text", "--text-file", "--name", "--date", "-d", "--category-prefix", "-c", "--timestamp", "-t":
+			case "--text", "--text-file", "--image", "--name", "--date", "-d", "--category-prefix", "-c", "--timestamp", "-t":
 				return o, fmt.Errorf("%s の値が必要です", prev)
 			}
 		}
 	}
 	err := fs.ParseAll(args[1:], func(f *pflag.Flag, value string) error {
-		if f.Changed {
+		if f.Changed && f.Name != "image" {
 			return fmt.Errorf("--%s は複数回指定できません", f.Name)
 		}
 		return fs.Set(f.Name, value)

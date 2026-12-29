@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"strings"
 	"testing"
 	"testing/iotest"
@@ -64,7 +63,8 @@ func TestSearchFailureNeverCreates(t *testing.T) {
 		{"inconsistent count", `{"total_count":1,"posts":[]}`, 200, nil},
 		{"unexpected post", `{"total_count":0,"posts":[{"number":729,"category":"` + category + `"}]}`, 200, nil},
 		{"negative count", `{"total_count":-1,"posts":[{"number":729,"category":"` + category + `"}]}`, 200, nil},
-		{"wrong category", `{"total_count":1,"posts":[{"number":729,"category":"another day"}]}`, 200, nil},
+		{"missing body", `{"total_count":1,"posts":[{"number":729,"category":"` + category + `"}]}`, 200, nil},
+		{"wrong category", `{"total_count":1,"posts":[{"number":729,"body_md":"","category":"another day"}]}`, 200, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			api := setupCLI(t)
@@ -83,11 +83,10 @@ func TestSearchFailureNeverCreates(t *testing.T) {
 
 func TestSearchCountReadFailure(t *testing.T) {
 	// 0件のJSONが届いても、レスポンスを最後まで読み切れなかったら採用しない。
-	body := io.MultiReader(strings.NewReader(`{"total_count":0,"posts":[]}`), iotest.ErrReader(io.ErrUnexpectedEOF))
-	resp := &http.Response{Body: io.NopCloser(body)}
-	if err := validateSearchCount(resp); !errors.Is(err, io.ErrUnexpectedEOF) {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	api := setupCLI(t)
+	api.searchReader = io.MultiReader(strings.NewReader(`{"total_count":0,"posts":[]}`), iotest.ErrReader(io.ErrUnexpectedEOF))
+	checkJSONError(t, "unexpected EOF", 0, "add", "--text", "投稿")
+	api.wantRequests(t, searchRequest)
 }
 
 func TestRateLimitJSON(t *testing.T) {

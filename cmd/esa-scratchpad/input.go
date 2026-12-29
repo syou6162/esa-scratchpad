@@ -42,6 +42,8 @@ func (o options) readText() (string, error) {
 			return "", fmt.Errorf("ファイル読み込みに失敗しました: %s: UTF-8ではありません", o.textFile)
 		}
 		text = string(data)
+	case !hasText && len(o.images) > 0:
+		return "", nil
 	case !hasText:
 		return "", errors.New("テキストが指定されていません。--text または --text-file を使用してください")
 	}
