@@ -13,7 +13,7 @@ const exampleTags = `[{"name":"卓球","description":"練習や観戦の記録"}
 
 func TestAllowedTagsOffline(t *testing.T) {
 	setupNoRequests(t)
-	for _, name := range []string{allowedTagsEnv, "ESA_TEAM_NAME", "ESA_SCRATCHPAD_ACCESS_TOKEN", "ESA_CATEGORY_PREFIX", "HOME", "USERPROFILE", "XDG_STATE_HOME"} {
+	for _, name := range []string{allowedTagsEnv, "ESA_TEAM_NAME", "ESA_SCRATCHPAD_ACCESS_TOKEN", "ESA_CATEGORY_PREFIX", "HOME", "XDG_STATE_HOME"} {
 		t.Setenv(name, "")
 		if err := os.Unsetenv(name); err != nil {
 			t.Fatal(err)

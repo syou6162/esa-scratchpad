@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -70,7 +69,7 @@ func TestPostIndexIsolation(t *testing.T) {
 		t.Fatalf("state files %v: %v", children, err)
 	}
 	info, err := children[0].Info()
-	if err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
+	if err != nil || info.Mode().Perm() != 0o600 {
 		t.Fatalf("state file permissions %v: %v", info, err)
 	}
 }
@@ -78,13 +77,12 @@ func TestPostIndexIsolation(t *testing.T) {
 func TestStateDirDefault(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
 	t.Setenv("XDG_STATE_HOME", "relative")
 	dir, err := stateDir()
 	if err != nil || dir != filepath.Join(home, ".local", "state", "esa-scratchpad") {
 		t.Fatalf("state dir %q: %v", dir, err)
 	}
-	if info, err := os.Stat(dir); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0o700 {
+	if info, err := os.Stat(dir); err != nil || info.Mode().Perm() != 0o700 {
 		t.Fatalf("state dir permissions %v: %v", info, err)
 	}
 }
@@ -138,14 +136,13 @@ func TestAtomicSaveFailure(t *testing.T) {
 }
 
 // 日付での読み取りが posts.json を開いている間も、書き手は番号を保存できる。
-// 特に Windows では読み手と書き手の両方で置換を許す必要がある。
 func TestPostIndexReplacementWhileReading(t *testing.T) {
 	dir := t.TempDir()
 	index := make(postIndex)
 	if err := index.save(dir, "demo", category, postRef{Number: 728}); err != nil {
 		t.Fatal(err)
 	}
-	reader, err := openPostIndex(dir)
+	reader, err := os.OpenInRoot(dir, "posts.json")
 	if err != nil {
 		t.Fatal(err)
 	}

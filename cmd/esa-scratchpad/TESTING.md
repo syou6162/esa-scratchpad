@@ -8,7 +8,7 @@ go test ./...
 
 ## CI
 
-[Go checks](../../.github/workflows/go.yml) は、Goソース、テストデータ、ルートの `go.*`、ワークフロー自身に変更があるPRと `main` へのpushで実行します。Linuxでは書式、モジュール、静的解析、ビルド、レース検出付きのテストを実行します。Windowsでも `go test -count=1 -shuffle=on -v ./...` を実行し、OS固有のファイル共有動作を確認します。手元でLinuxと同じ検証をする場合は、次の順で実行します。`gofmt -l` の出力は空であることを確認してください。
+[Go checks](../../.github/workflows/go.yml) は、Goソース、テストデータ、ルートの `go.*`、ワークフロー自身に変更があるPRと `main` へのpushで実行します。Linuxでは書式、モジュール、静的解析、ビルド、レース検出付きのテストを実行します。手元でLinuxと同じ検証をする場合は、次の順で実行します。`gofmt -l` の出力は空であることを確認してください。
 
 ```sh
 gofmt -l .
@@ -26,7 +26,7 @@ go test -count=1 -race -shuffle=on -cover ./...
 go test -race -count=10 -run 'Test(ConcurrentAddProcesses|ConcurrentAddTagProcesses|CreateProcessKilled|AddWhileSearchLags|LockTimeoutBeforeRequests)$' ./cmd/esa-scratchpad
 ```
 
-`TestPostIndexReplacementWhileReading` は読み手が `posts.json` を開いたまま別の記事番号で置換します。開いていた読み手は旧版を、新たな読み手は新版を読めることを確認します。Windowsでの置換には読み取り時の削除共有と置換時のPOSIXセマンティクスが必要です。
+`TestPostIndexReplacementWhileReading` は読み手が `posts.json` を開いたまま別の記事番号で置換します。開いていた読み手は旧版を、新たな読み手は新版を読めることを確認します。
 
 ## 一覧・本文とパーマリンク
 

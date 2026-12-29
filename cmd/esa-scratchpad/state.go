@@ -43,15 +43,9 @@ func stateDir() (string, error) {
 	return dir, nil
 }
 
-// Windows でも読み取り中の posts.json を置換できるよう、保存側の
-// Root.Rename と組み合わせて削除共有を許すハンドルを開く。
-func openPostIndex(dir string) (*os.File, error) {
-	return os.OpenInRoot(dir, "posts.json")
-}
-
 // 保存した番号を読み損ねると、作成済みの記事を新規作成しかねない。
 func readPostIndex(dir string) (postIndex, error) {
-	f, err := openPostIndex(dir)
+	f, err := os.OpenInRoot(dir, "posts.json")
 	if errors.Is(err, os.ErrNotExist) {
 		return make(postIndex), nil
 	}
@@ -109,10 +103,5 @@ func (index postIndex) save(dir, team, category string, ref postRef) error {
 	if err := errors.Join(writeErr, syncErr, closeErr); err != nil {
 		return err
 	}
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		return err
-	}
-	defer root.Close()
-	return root.Rename(filepath.Base(f.Name()), "posts.json")
+	return os.Rename(f.Name(), filepath.Join(dir, "posts.json"))
 }
