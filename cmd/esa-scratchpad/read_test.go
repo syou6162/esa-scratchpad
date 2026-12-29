@@ -110,7 +110,6 @@ func TestReadDayErrors(t *testing.T) {
 	checkJSONError(t, "posts.json", 0, "list", "-d", day)
 	t.Setenv("XDG_STATE_HOME", "")
 	t.Setenv("HOME", "relative")
-	t.Setenv("USERPROFILE", "relative")
 	checkJSONError(t, "絶対パス", 0, "get", "-t", entryID)
 	api.wantRequests(t)
 }

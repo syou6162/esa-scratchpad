@@ -186,7 +186,7 @@ esa-scratchpad get --post-number 12345 --timestamp 153000123456 --json
 
 同じマシンで複数のCLIを使う場合は、同じローカルの状態ディレクトリを使ってください。既定は `~/.local/state/esa-scratchpad/` です。`XDG_STATE_HOME` に絶対パスを設定すると、その直下の `esa-scratchpad/` を使います。
 
-ロックにはmacOS、Linux、FreeBSD、OpenBSD、NetBSD、DragonFly BSD、Solaris、illumosで `flock` を、Windowsで `LockFileEx` を使います。AIXやPlan 9などロック未対応の環境では、書き込み前にエラーで終了します。
+macOS、Linux、FreeBSD、OpenBSD、NetBSD、DragonFly BSD、Solaris、illumosでは `flock` で書き込みを直列化します。ロック未対応の環境では、書き込み前にエラーで終了します。
 
 - `scratchpad.lock` で、日付やチームを問わず全コマンドの書き込みを1件ずつ実行します。ロックは記事の検索前から、画像送信・記事の保存・記事番号の記録が終わるまで保持します。プロセス終了時に解放されます。ファイルは残るので、削除や置換はしないでください。
 - `posts.json` にチームと日付を含むカテゴリごとの記事番号を記録します。本文、画像、トークンは保存しません。更新時は同じディレクトリの一時ファイルを使って置き換えます。
