@@ -37,7 +37,7 @@ type command struct {
 	timestamp        scratchpad.TimestampID
 	text             string
 	name             string
-	images           []string
+	attachments      []attachment
 	changeReason     string
 	matchLine        string
 	rollback         rollbackRevisions
@@ -117,22 +117,22 @@ func (o options) execute(ctx context.Context, now time.Time, stderr io.Writer) (
 			return result{}, scratchpad.NewValidationError([]string{"本文中に別のメモの先頭と区別できないアンカーがあります"})
 		}
 	}
-	if len(o.images) > 0 {
+	if len(o.attachments) > 0 {
 		dir, err := os.MkdirTemp("", "esa-scratchpad-*")
 		if err != nil {
 			return result{}, err
 		}
 		defer os.RemoveAll(dir)
-		for i, path := range o.images {
-			staged, err := stageImage(dir, i, path)
+		for i, item := range o.attachments {
+			staged, err := stageAttachment(dir, i, item)
 			if err != nil {
-				return result{}, fmt.Errorf("画像%d (%q): %w", i+1, path, err)
+				return result{}, fmt.Errorf("%s (%q): %w", item.label(), item.path, err)
 			}
-			cmd.images = append(cmd.images, staged)
+			cmd.attachments = append(cmd.attachments, staged)
 		}
 	}
-	// 検証や画像のローカルコピーで他のCLIを待たせない。記事を特定する
-	// 前にロックを取り、画像送信・記事保存・番号の記録まで保持する。
+	// 検証や添付ファイルのローカルコピーで他のCLIを待たせない。記事を特定する
+	// 前にロックを取り、添付ファイルの送信・記事保存・番号の記録まで保持する。
 	dir, err := stateDir()
 	if err != nil {
 		return result{}, err
@@ -204,7 +204,7 @@ func (cmd command) apply(ctx context.Context, cfg config, posts dailyPosts) (res
 			cmd.timestamp = found.TimestampID
 		}
 	}
-	// 実際に更新するときだけ、画像送信前に3方向マージの基準を確認する。
+	// 実際に更新するときだけ、添付ファイル送信前に3方向マージの基準を確認する。
 	if post != nil && (post.RevisionNumber <= 0 || strings.TrimSpace(post.UpdatedBy.ScreenName) == "") {
 		return result{}, errors.New("変更前のリビジョン番号と最終更新者を確認できないため本文を更新できません")
 	}
@@ -212,12 +212,12 @@ func (cmd command) apply(ctx context.Context, cfg config, posts dailyPosts) (res
 	if err != nil {
 		return result{}, err
 	}
-	if len(cmd.images) > 0 {
-		entry.Text, err = appendImages(ctx, cfg.client, entry.Text, cmd.images)
+	if len(cmd.attachments) > 0 {
+		entry.Text, err = appendAttachments(ctx, cfg.client, entry.Text, cmd.attachments)
 		if err != nil {
 			return result{}, err
 		}
-		if err := checkAfterUpload(ctx, cfg.client, cmd.category(cfg.prefix), post); err != nil {
+		if err := checkAfterUpload(ctx, cfg.client, cmd.category(cfg.prefix), post, attachmentTypeLabel(cmd.attachments)); err != nil {
 			return result{}, err
 		}
 	}
@@ -294,7 +294,7 @@ func checkUpdate(post, updated *esa.Post, expectedRevision int, field string, wa
 	return nil
 }
 
-// 存在しないIDや重複するIDに対して画像を送信しないよう、先に操作対象を決める。
+// 存在しないIDや重複するIDに対して添付ファイルを送信しないよう、先に操作対象を決める。
 func (cmd command) targetEntry(entries scratchpad.Entries) (scratchpad.Entry, error) {
 	ts := cmd.timestamp
 	switch cmd.action {
@@ -310,7 +310,7 @@ func (cmd command) targetEntry(entries scratchpad.Entries) (scratchpad.Entry, er
 		if !found {
 			return scratchpad.Entry{}, fmt.Errorf("エントリが見つかりません: %w", &scratchpad.EntryNotFoundError{TimestampID: ts})
 		}
-		// editで画像だけ指定された場合は、今の本文と画像を残して追記する。
+		// editで添付ファイルだけ指定された場合は、今の本文を残して追記する。
 		if cmd.action == "edit" && cmd.text != "" {
 			entry = entry.WithText(cmd.text)
 		}
@@ -321,14 +321,14 @@ func (cmd command) targetEntry(entries scratchpad.Entries) (scratchpad.Entry, er
 }
 
 // アップロード中に別の操作があれば、古い本文で上書きせずに終了する。
-func checkAfterUpload(ctx context.Context, client *esa.Client, newCategory string, before *esa.Post) error {
+func checkAfterUpload(ctx context.Context, client *esa.Client, newCategory string, before *esa.Post, media string) error {
 	if before == nil {
 		current, err := findDailyPost(ctx, client, newCategory)
 		if err != nil {
 			return err
 		}
 		if current != nil {
-			return errors.New("画像のアップロード中に記事が作成されたため投稿を中止しました")
+			return fmt.Errorf("%sのアップロード中に記事が作成されたため投稿を中止しました", media)
 		}
 		return nil
 	}
@@ -338,7 +338,7 @@ func checkAfterUpload(ctx context.Context, client *esa.Client, newCategory strin
 	}
 	if current.Category != before.Category || current.RevisionNumber != before.RevisionNumber ||
 		current.UpdatedBy.ScreenName != before.UpdatedBy.ScreenName || current.BodyMD != before.BodyMD || !slices.Equal(current.Tags, before.Tags) {
-		return errors.New("画像のアップロード中に記事が変更されたため更新を中止しました")
+		return fmt.Errorf("%sのアップロード中に記事が変更されたため更新を中止しました", media)
 	}
 	return nil
 }

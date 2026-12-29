@@ -169,7 +169,7 @@ func TestImageHeaders(t *testing.T) {
 			if err := os.WriteFile(file, data, 0600); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := stageImage(t.TempDir(), 0, file); err != nil {
+			if _, err := stageAttachment(t.TempDir(), 0, attachment{path: file, kind: imageAttachment, number: 1}); err != nil {
 				t.Fatal(err)
 			}
 		})
@@ -189,7 +189,7 @@ func TestImageSizeLimit(t *testing.T) {
 	if err := os.Truncate(file, esa.MaxUploadFileSize); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := stageImage(dir, 0, file); err != nil {
+	if _, err := stageAttachment(dir, 0, attachment{path: file, kind: imageAttachment, number: 1}); err != nil {
 		t.Fatal(err)
 	}
 }

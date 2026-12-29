@@ -29,6 +29,7 @@ type imageTransport struct {
 	failPolicy       bool
 	failUpload       string
 	invalidURL       bool
+	attachmentURL    string
 	insecureEndpoint bool
 	insecureURL      bool
 	redirect         bool
@@ -76,11 +77,20 @@ func (api *imageTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 			Name, Type string
 			Size       int
 		}
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil || in.Type != "image/png" || api.files[in.Name] == nil || in.Size != len(api.files[in.Name]) {
+		err := json.NewDecoder(r.Body).Decode(&in)
+		types := map[string]string{
+			".png": "image/png", ".mov": "video/quicktime", ".mp4": "video/mp4",
+			".m4v": "video/mp4", ".webm": "video/webm", ".ogv": "video/ogg",
+		}
+		wantType := types[strings.ToLower(filepath.Ext(in.Name))]
+		if err != nil || wantType == "" || in.Type != wantType || api.files[in.Name] == nil || in.Size != len(api.files[in.Name]) {
 			t.Fatalf("invalid policy request: %+v (%v)", in, err)
 		}
 		api.requests = append(api.requests, "policy "+in.Name)
 		url := "https://images.esa.io/uploads/" + in.Name
+		if api.attachmentURL != "" {
+			url = api.attachmentURL
+		}
 		if api.invalidURL {
 			url = "not a URL"
 		}

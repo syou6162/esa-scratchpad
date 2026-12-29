@@ -50,7 +50,7 @@ go test -race -run 'Test(Read|Permalink|ListGet)' ./cmd/esa-scratchpad
 
 `TestEntryUpdateByNumber` は `posts.json` が壊れた場合と、同じ日付に別の記事番号が記録された場合を扱います。記事番号指定の `edit`、`delete`、`add`、`upsert` の各操作で、指定した記事の本文が期待どおりに変わり、タグとファイルの内容は変わらないことを検証します。`TestEntryUpdateRejectsTarget` は記事やIDが見つからない場合、カテゴリが違う場合、IDが重複する場合の書き込みを検出します。
 
-`TestImageAddByPostNumber` と `TestImageEditByPostNumber` は版が違うときは画像を送らず、画像送信後に記事を再取得することを確認します。`TestEntryUpdateLostResponse` では更新後の応答が失われても再送せず、編集履歴の確認を促すことを検証します。
+`TestImageAddByPostNumber` と `TestImageEditByPostNumber` は版が違うときは画像を送らず、画像送信後に記事を再取得することを確認します。`TestMixedVideoImageEditByNumber` は動画・画像の混在時にも版照合、指定順、既存本文への追記・置換、他のメモとタグの保持を検証します。`TestVideoUploadFormats` は5形式のMIME、無変換での送信、保存後のgetによるプレーヤーとリンクの取得を検証し、`TestVideoURLEscaping` はHTML属性とMarkdownのURLエスケープを別々に確認します。`TestVideoUsageErrors`、`TestVideoInputErrors`、`TestVideoFailureDoesNotWrite` は入力不備・送信失敗・競合時に記事を書き込まないことを検証します。`TestEntryUpdateLostResponse` では更新後の応答が失われても再送せず、編集履歴の確認を促すことを検証します。
 
 ```sh
 go test -race -run 'Test(DailyUpdate|EntryUpdate|Image(Add|Edit)ByPostNumber|ImageFailureDoesNotWrite|UpsertUnchanged|UpsertMergedTarget|ConcurrentPostUpdatesAfterTag|LockTimeoutBeforeRequests)' ./cmd/esa-scratchpad
