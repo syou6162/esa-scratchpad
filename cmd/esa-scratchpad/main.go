@@ -56,12 +56,19 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 
 	now := time.Now().In(time.FixedZone("JST", 9*60*60))
-	res, err := opts.execute(context.Background(), now, stderr)
+	// JSONモードのエラーはstderr全体が1つのJSONになるよう、成功時だけ警告を出す。
+	var warnings strings.Builder
+	warn := stderr
+	if opts.json {
+		warn = &warnings
+	}
+	res, err := opts.execute(context.Background(), now, warn)
 	if err != nil {
 		opts.printError(stderr, err)
 		return 1
 	}
 	if opts.json {
+		fmt.Fprint(stderr, warnings.String())
 		data := map[string]any{
 			"action": opts.action, "success": true,
 			"post_number": res.post.Number, "post_url": res.post.URL,
@@ -109,6 +116,10 @@ func parseOptions(args []string, stdout io.Writer) (options, error) {
 	for i, arg := range args[1:] {
 		if !utf8.ValidString(arg) {
 			return o, errors.New("引数はUTF-8で指定してください")
+		}
+		// pflagは値のない短縮形 -c= をカテゴリ名「=」として解釈する。
+		if arg == "-c=" {
+			return o, errors.New("-c の値が必要です")
 		}
 		if arg != "-" && strings.HasPrefix(arg, "-") {
 			switch prev := args[i]; prev {

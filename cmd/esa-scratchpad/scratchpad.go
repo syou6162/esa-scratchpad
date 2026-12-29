@@ -68,8 +68,19 @@ func (o options) execute(ctx context.Context, now time.Time, stderr io.Writer) (
 
 func (cmd command) apply(ctx context.Context, cfg config) (result, error) {
 	category := cfg.prefix + "/" + cmd.date.Format("2006/01/02")
-	post, err := cfg.client.SearchByCategory(ctx, category)
-	if errors.Is(err, esa.ErrNotFound) {
+	// category: は部分一致のため、更新の新しい子カテゴリが日別記事を隠してしまう。
+	const perPage = 1
+	found, err := cfg.client.SearchPosts(ctx, esa.SearchPostsInput{
+		Query: fmt.Sprintf("on:%q", category), PerPage: perPage,
+	})
+	if err != nil {
+		return result{}, apiError("検索", err)
+	}
+	// 先頭ページの欠落や件数の矛盾を「記事なし」と誤認して新規投稿しない。
+	if found.Posts == nil || len(found.Posts) != min(found.TotalCount, perPage) {
+		return result{}, errors.New("検索結果が不正です。記事を変更しません")
+	}
+	if len(found.Posts) == 0 {
 		if cmd.action != "add" {
 			return result{}, fmt.Errorf("指定日付の投稿が見つかりません: %s", category)
 		}
@@ -83,9 +94,7 @@ func (cmd command) apply(ctx context.Context, cfg config) (result, error) {
 		}
 		return result{post: created, timestamp: cmd.timestamp, message: "エントリを投稿しました"}, nil
 	}
-	if err != nil {
-		return result{}, apiError("検索", err)
-	}
+	post := &found.Posts[0]
 	if post.Category != category {
 		return result{}, fmt.Errorf("検索結果のカテゴリが対象と一致しません: %q (対象: %q)", post.Category, category)
 	}
@@ -117,12 +126,15 @@ func (cmd command) updateEntries(ctx context.Context, client *esa.Client, post *
 		entries = append(entries, scratchpad.Entry{TimestampID: ts, Text: cmd.text})
 		message, success = "エントリ追加", "エントリを投稿しました"
 	case "edit", "delete":
-		entry, found := entries.Find(ts)
-		if !found {
+		index := slices.IndexFunc(entries, func(e scratchpad.Entry) bool { return e.IsSameTimestampID(ts) })
+		if index < 0 {
 			return result{}, fmt.Errorf("エントリが見つかりません: %w", &scratchpad.EntryNotFoundError{TimestampID: ts})
 		}
+		if _, duplicate := entries[index+1:].Find(ts); duplicate {
+			return result{}, fmt.Errorf("タイムスタンプIDが重複しています: %s", ts)
+		}
 		if cmd.action == "edit" {
-			entries = entries.Update(entry.WithText(cmd.text))
+			entries = entries.Update(entries[index].WithText(cmd.text))
 			message, success = "エントリ修正", "エントリを修正しました"
 		} else {
 			entries = entries.Delete(ts)

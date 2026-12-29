@@ -1,0 +1,35 @@
+# Go版CLIのテスト
+
+リポジトリのルートから実行します。テストではHTTPリクエストをメモリ内で受け、書き込んだ記事を次の検索で返します。esaのトークンやテスト用チームは不要です。
+
+```sh
+go test ./...
+go test -race -shuffle=on -cover ./...
+go vet ./...
+```
+
+## プロパティベースドテスト
+
+通常の `go test` で [rapid](https://github.com/flyingmutant/rapid) が各プロパティを100回ずつ検証します。
+
+- `TestEntrySequenceProperty` は追加、編集、削除、改名を組み合わせ、各操作の直後にIDと本文の対応、表示順、記事タイトル、APIへの書き込みを独立したモデルと照合します。
+- `TestWeekdayProperty` は日付とタグを変えながら、既存のタグを保持し、曜日タグがなければ1つだけ追加し、繰り返しても結果が変わらないことを確認します。
+
+試行回数を増やす場合は次のコマンドを使います。失敗した場合はrapidが出力する `-rapid.failfile` または `-rapid.seed` 付きのコマンドで再現し、最小の失敗例を固定テストに加えます。
+
+```sh
+go test -count=1 -run Property ./cmd/esa-scratchpad -rapid.checks=10000
+```
+
+## ミューテーションテスト
+
+[gremlins](https://github.com/go-gremlins/gremlins) で条件式や演算子を変え、テストが失敗するかを手元で確認します。ツールのビルドにはGo 1.27以上を使います。
+
+```sh
+go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.10.2
+RAPID_NOFAILFILE=true gremlins unleash --schemata --workers=2 --test-cpu=2 --output-statuses lc ./cmd/esa-scratchpad
+```
+
+`RAPID_NOFAILFILE=true` は、意図的に壊したコードでの失敗例を通常のテスト用に保存しないための指定です。
+
+`Lived` の行で、変異により出力や送信内容がどう変わるかを調べます。差が出る入力があればテストに追加し、通常のテストとgremlinsを再実行します。タイムアウトやビルド失敗は検出に数えません。本文の取り違えやタグの消失など、演算子の変更だけでは再現しにくい不具合は、記事全体を照合するテストで確認します。
