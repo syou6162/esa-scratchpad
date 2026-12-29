@@ -1,0 +1,58 @@
+name: Go
+
+on:
+  pull_request:
+    paths:
+      - '**/*.go'
+      - '**/testdata/**'
+      - 'go.*'
+      - '.github/workflows/go.yml'
+  push:
+    branches: [main]
+    paths:
+      - '**/*.go'
+      - '**/testdata/**'
+      - 'go.*'
+      - '.github/workflows/go.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: Go checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Check formatting
+        run: |
+          files=$(gofmt -l .)
+          if [[ -n "$files" ]]; then
+            echo "Run gofmt on the following files:"
+            echo "$files"
+            exit 1
+          fi
+
+      - name: Check module files
+        run: go mod tidy -diff
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Build
+        run: go build ./...
+
+      - name: Test with race detection and coverage
+        run: go test -count=1 -race -shuffle=on -cover ./...
