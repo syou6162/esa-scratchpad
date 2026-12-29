@@ -4,8 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"strings"
 	"testing"
+	"testing/iotest"
 )
 
 func TestSelectDailyPost(t *testing.T) {
@@ -53,7 +56,11 @@ func TestSearchFailureNeverCreates(t *testing.T) {
 		{"server error", "", 500, nil},
 		{"network", "", 0, errors.New("connection reset")},
 		{"invalid JSON", "{", 200, nil},
+		{"trailing JSON", `{"total_count":0,"posts":[]}{}`, 200, nil},
 		{"missing result", "{}", 200, nil},
+		{"missing count", `{"posts":[]}`, 200, nil},
+		{"null count", `{"total_count":null,"posts":[]}`, 200, nil},
+		{"null posts", `{"total_count":0,"posts":null}`, 200, nil},
 		{"inconsistent count", `{"total_count":1,"posts":[]}`, 200, nil},
 		{"unexpected post", `{"total_count":0,"posts":[{"number":729,"category":"` + category + `"}]}`, 200, nil},
 		{"negative count", `{"total_count":-1,"posts":[{"number":729,"category":"` + category + `"}]}`, 200, nil},
@@ -65,10 +72,21 @@ func TestSearchFailureNeverCreates(t *testing.T) {
 			msg := "検索"
 			if tc.status == 429 {
 				msg = "API検索エラー: rate limit exceeded"
+			} else if tc.status >= 400 {
+				msg = fmt.Sprintf("status %d", tc.status)
 			}
 			checkJSONError(t, msg, 0, "add", "--text", "投稿", "-d", day)
 			api.wantRequests(t, searchRequest)
 		})
+	}
+}
+
+func TestSearchCountReadFailure(t *testing.T) {
+	// 0件のJSONが届いても、レスポンスを最後まで読み切れなかったら採用しない。
+	body := io.MultiReader(strings.NewReader(`{"total_count":0,"posts":[]}`), iotest.ErrReader(io.ErrUnexpectedEOF))
+	resp := &http.Response{Body: io.NopCloser(body)}
+	if err := validateSearchCount(resp); !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Fatalf("unexpected error: %v", err)
 	}
 }
 

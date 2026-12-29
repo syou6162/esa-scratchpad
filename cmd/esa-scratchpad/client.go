@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -39,7 +41,7 @@ func loadConfig(stderr io.Writer) (config, error) {
 	if !ok {
 		name = "ラクガキ帳"
 	}
-	httpClient := &http.Client{Transport: rateLimitTransport{stderr}, Timeout: 60 * time.Second}
+	httpClient := &http.Client{Transport: esaTransport{stderr}, Timeout: 60 * time.Second}
 	return config{
 		client:   esa.NewClient(team, token, esa.WithHTTPClient(httpClient)),
 		prefix:   prefix,
@@ -51,18 +53,18 @@ func missingEnv(name, example string) error {
 	return fmt.Errorf("Required environment variable %s is not set. Hint: export %s=%q", name, name, example)
 }
 
-// esa-goはレスポンスヘッダーを公開しないため、Rust版と同じ残量警告をここで出す。
-type rateLimitTransport struct {
+type esaTransport struct {
 	stderr io.Writer
 }
 
 var errRateLimit = errors.New("rate limit exceeded")
 
-func (t rateLimitTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+func (t esaTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	resp, err := http.DefaultTransport.RoundTrip(req)
 	if err != nil {
 		return nil, err
 	}
+	// esa-goはレスポンスヘッダーを公開しないため、Rust版と同じ残量警告をここで出す。
 	remaining, err := strconv.ParseUint(resp.Header.Get("X-RateLimit-Remaining"), 10, 64)
 	if err == nil && remaining < 20 {
 		fmt.Fprintln(t.stderr, "Warning: esa.io API rate limit remaining:", remaining)
@@ -71,7 +73,30 @@ func (t rateLimitTransport) RoundTrip(req *http.Request) (*http.Response, error)
 		resp.Body.Close()
 		return nil, errRateLimit
 	}
+	if req.URL.Query().Has("q") && resp.StatusCode/100 == 2 {
+		if err := validateSearchCount(resp); err != nil {
+			return nil, err
+		}
+	}
 	return resp, nil
+}
+
+// esa-goのSearchResult.TotalCountはintなので、欠落・nullと0を区別できない。
+// 新規投稿の判断に使うため、デコード前に件数を確認し、同じ本文をesa-goに渡す。
+func validateSearchCount(resp *http.Response) error {
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return err
+	}
+	var result struct {
+		TotalCount *int `json:"total_count"`
+	}
+	if err := json.Unmarshal(body, &result); err != nil || result.TotalCount == nil {
+		return errors.New("検索結果に有効なtotal_countがありません")
+	}
+	resp.Body = io.NopCloser(bytes.NewReader(body))
+	return nil
 }
 
 func apiError(operation string, err error) error {
