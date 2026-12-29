@@ -61,6 +61,22 @@ type esaTransport struct {
 
 var errRateLimit = errors.New("rate limit exceeded")
 
+// esa-go のエラー文字列を解析せず、作成リクエスト自身の HTTP ステータスを参照する。
+type createStatusKey struct{}
+
+type createStatus int
+
+func (s createStatus) rejected() bool {
+	switch s {
+	case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden,
+		http.StatusNotFound, http.StatusUnprocessableEntity, http.StatusTooManyRequests:
+		return true
+	default:
+		// 応答なし、5xx、成功応答の読み取り失敗では作成済みの可能性が残る。
+		return false
+	}
+}
+
 func (t esaTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	// 画像の送信先はアップロードポリシーで指定される。
 	if req.URL.Scheme != "https" {
@@ -72,6 +88,9 @@ func (t esaTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	resp, err := http.DefaultTransport.RoundTrip(req)
 	if err != nil {
 		return nil, err
+	}
+	if status, ok := req.Context().Value(createStatusKey{}).(*createStatus); ok {
+		*status = createStatus(resp.StatusCode)
 	}
 	// esa-goはレスポンスヘッダーを公開しないため、APIの残量警告をここで出す。
 	remaining, err := strconv.ParseUint(resp.Header.Get("X-RateLimit-Remaining"), 10, 64)

@@ -132,22 +132,36 @@ func TestInterruptedCreate(t *testing.T) {
 // esaでは作成済みだが、応答の読み込みまたはローカルの保存が失敗する。
 type afterCreate struct {
 	*fakeESA
-	after func(*http.Response)
+	after func(*http.Response) error
 }
 
 func (a afterCreate) RoundTrip(r *http.Request) (*http.Response, error) {
 	resp, err := a.fakeESA.RoundTrip(r)
 	if err == nil && r.Method == "POST" {
-		a.after(resp)
+		if err := a.after(resp); err != nil {
+			resp.Body.Close()
+			return nil, err
+		}
 	}
 	return resp, err
 }
 
+func TestCreateNetworkError(t *testing.T) {
+	api := setupCLI(t)
+	http.DefaultTransport = afterCreate{api, func(*http.Response) error { return io.ErrUnexpectedEOF }}
+	api.searchBody = `{"posts":[],"total_count":0}`
+	args := []string{"add", "-d", day, "--text", "先行"}
+	checkJSONError(t, "作成エラー", 0, args...)
+	checkJSONError(t, "前回の作成結果", 0, args...)
+	api.wantRequests(t, searchRequest, createRequest, searchRequest)
+}
+
 func TestCreateResponseLost(t *testing.T) {
 	api := setupCLI(t)
-	http.DefaultTransport = afterCreate{api, func(resp *http.Response) {
+	http.DefaultTransport = afterCreate{api, func(resp *http.Response) error {
 		resp.Body.Close()
 		resp.Body = io.NopCloser(strings.NewReader("{"))
+		return nil
 	}}
 	checkJSONError(t, "作成エラー", 0, "add", "-d", day, "--text", "先行")
 	api.wantRequests(t, searchRequest, createRequest)
@@ -170,13 +184,14 @@ func TestIndexSaveFailedAfterPost(t *testing.T) {
 			api := setupCLI(t)
 			api.writeStatus = status
 			path := filepath.Join(os.Getenv("XDG_STATE_HOME"), "esa-scratchpad", "posts.json")
-			http.DefaultTransport = afterCreate{api, func(resp *http.Response) {
+			http.DefaultTransport = afterCreate{api, func(resp *http.Response) error {
 				if err := os.Remove(path); err != nil {
 					t.Fatal(err)
 				}
 				if err := os.Mkdir(path, 0o700); err != nil {
 					t.Fatal(err)
 				}
+				return nil
 			}}
 			if status == 429 {
 				_, stderr := invoke(t, 1, "add", "-d", day, "--text", "上限", "--json")
@@ -190,6 +205,20 @@ func TestIndexSaveFailedAfterPost(t *testing.T) {
 				}
 			}
 			api.wantRequests(t, searchRequest, createRequest)
+		})
+	}
+}
+
+func TestRejectedCreateCanBeCorrectedImmediately(t *testing.T) {
+	for _, status := range []int{400, 401, 403, 404, 422, 429} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			api := setupCLI(t)
+			api.writeStatus = status
+			args := []string{"add", "-d", day, "--text", "メモ"}
+			checkJSONError(t, "API作成エラー", 0, args...)
+			api.writeStatus = 0
+			invoke(t, 0, args...)
+			api.wantRequests(t, searchRequest, createRequest, searchRequest, createRequest)
 		})
 	}
 }
