@@ -6,15 +6,6 @@
 
 ## インストール
 
-Go版 (画像添付に対応) はリポジトリのルートでビルドします。
-
-```bash
-go build -o esa-scratchpad ./cmd/esa-scratchpad
-./esa-scratchpad add --help
-```
-
-Rust版は次のコマンドでインストールできます。
-
 ```bash
 cargo install --git https://github.com/syou6162/esa-scratchpad.git
 ```
@@ -75,24 +66,24 @@ esa-scratchpad rename --name "新しいタイトル"
 
 ### テキスト入力
 
-`--text` または `--text-file` のどちらかでテキストを指定します。同時指定はエラーになります。Go版で画像を添付するときはテキストを省略できます。
+`--text` または `--text-file` のどちらかでテキストを指定します。同時指定はエラーになります。画像を添付するときはテキストを省略できます。
 
-### 画像添付 (Go版のみ)
+### 画像添付
 
 `add` と `edit` で `--image` にローカル画像のパスを指定します。複数回指定すると、指定順に画像をアップロードし、本文の末尾に1行ずつMarkdownで埋め込みます。
 
 ```bash
 # メモに2枚添付する
-./esa-scratchpad add --text "観戦メモ" --image "第1試合.png" --image "第2試合.jpg" --json
+esa-scratchpad add --text "観戦メモ" --image "第1試合.png" --image "第2試合.jpg" --json
 
 # 画像だけで新しいメモを作る
-./esa-scratchpad add --image ./photo.webp
+esa-scratchpad add --image ./photo.webp
 
 # 指定したメモの本文と既存画像を残して追記する
-./esa-scratchpad edit -t 153000123456 --image ./photo.png
+esa-scratchpad edit -t 153000123456 --image ./photo.png
 
 # テキストを指定すると、メモ全体を新しい本文と画像で置き換える
-./esa-scratchpad edit -t 153000123456 --text-file memo.md --image ./photo.png
+esa-scratchpad edit -t 153000123456 --text-file memo.md --image ./photo.png
 ```
 
 - PNG、JPEG、GIF、WebPに対応しています。拡張子とヘッダーを確認します。1ファイルの上限は50 MiBで、esa側の設定によってはさらに小さい制限があります。
