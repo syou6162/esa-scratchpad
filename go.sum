@@ -1,0 +1,4 @@
+github.com/spf13/pflag v1.1.0 h1:6W6MbVUrnMb8PEhjkqwsVLY7ryuzRfFHF4mQd7L94ag=
+github.com/spf13/pflag v1.1.0/go.mod h1:McXfInJRrz4CZXVZOBLb0bTZqETkiAhM9Iw0y3An2Bg=
+github.com/syou6162/esa-go v0.0.0-20260831070933-a6f09c9c6865 h1:ttpapchQDI8YrySt6QRkDzY778Mxo5VV2gNyvaQjBYY=
+github.com/syou6162/esa-go v0.0.0-20260831070933-a6f09c9c6865/go.mod h1:ebYyc3S664GUNtATL+PFzhxbhYLiIK7VORSO3VDOMew=
