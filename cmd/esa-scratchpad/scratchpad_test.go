@@ -181,6 +181,7 @@ func TestNoWriteOnBadTarget(t *testing.T) {
 		{"no rename post", "", "指定日付", []string{"rename", "--name", "名前"}},
 		{"missing edit ID", valid, "エントリが見つかりません", []string{"edit", "-t", "000000000000", "--text", "更新"}},
 		{"missing delete ID", valid, "エントリが見つかりません", []string{"delete", "-t", "000000000000"}},
+		{"no later ID", entryBlock("235959999999", "日付の末尾"), "採番", []string{"add", "-t", "235959999999", "--text", "追加"}},
 		{"invalid timestamp", entryBlock("999999000000", "壊れたID"), "本文パース", []string{"add", "--text", "新規"}},
 		{"handwritten add", valid + "\n\n手書き段落", "本文パース", []string{"add", "--text", "新規"}},
 		{"handwritten edit", valid + "\n\n手書き段落", "本文パース", []string{"edit", "-t", entryID, "--text", "更新"}},

@@ -69,15 +69,17 @@ func (o options) execute(ctx context.Context, now time.Time, stderr io.Writer) (
 func (cmd command) apply(ctx context.Context, cfg config) (result, error) {
 	category := cfg.prefix + "/" + cmd.date.Format("2006/01/02")
 	// category: は部分一致のため、更新の新しい子カテゴリが日別記事を隠してしまう。
-	const perPage = 1
 	found, err := cfg.client.SearchPosts(ctx, esa.SearchPostsInput{
-		Query: fmt.Sprintf("on:%q", category), PerPage: perPage,
+		Query: fmt.Sprintf("on:%q", category), PerPage: 1,
 	})
 	if err != nil {
 		return result{}, apiError("検索", err)
 	}
-	// 先頭ページの欠落や件数の矛盾を「記事なし」と誤認して新規投稿しない。
-	if found.Posts == nil || len(found.Posts) != min(found.TotalCount, perPage) {
+	// 改名済みのラクガキ帳もあるため、タイトルや更新順では対象を特定できない。
+	if found.TotalCount > 1 {
+		return result{}, fmt.Errorf("対象カテゴリに複数の記事があります。記事を変更しません: %s", category)
+	}
+	if found.Posts == nil || len(found.Posts) != found.TotalCount {
 		return result{}, errors.New("検索結果が不正です。記事を変更しません")
 	}
 	if len(found.Posts) == 0 {

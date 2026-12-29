@@ -8,7 +8,6 @@ import (
 	"testing"
 )
 
-// 部分一致検索なら先に返る子カテゴリが、完全一致の対象を隠さないこと。
 func TestSelectDailyPost(t *testing.T) {
 	for _, args := range [][]string{
 		{"add", "--text", "新しいメモ"},
@@ -16,7 +15,8 @@ func TestSelectDailyPost(t *testing.T) {
 		{"delete", "-t", entryID},
 		{"rename", "--name", "新しいタイトル"},
 	} {
-		t.Run(args[0], func(t *testing.T) {
+		// 部分一致検索なら先に返る子カテゴリが、完全一致の対象を隠さないこと。
+		t.Run(args[0]+"/newer child", func(t *testing.T) {
 			api := setupCLI(t)
 			api.post = dailyPost(entryBlock(entryID, "対象"))
 			api.newerChild = true
@@ -25,6 +25,18 @@ func TestSelectDailyPost(t *testing.T) {
 			if api.query != `on:"`+category+`"` {
 				t.Errorf("query = %q", api.query)
 			}
+		})
+		t.Run(args[0]+"/multiple posts in category", func(t *testing.T) {
+			api := setupCLI(t)
+			api.post = dailyPost(entryBlock(entryID, "別記事のメモ"))
+			// per_page=1 のため、同じカテゴリの2記事のうち先頭だけが返る。
+			body, err := json.Marshal(map[string]any{"total_count": 2, "posts": []any{api.post}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			api.searchBody = string(body)
+			checkJSONError(t, "複数の記事", 0, append(args, "-d", day)...)
+			api.wantRequests(t, searchRequest)
 		})
 	}
 }
