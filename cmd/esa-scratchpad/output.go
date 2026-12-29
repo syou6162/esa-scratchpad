@@ -26,14 +26,27 @@ func (r result) permalink() string {
 }
 
 func (r result) jsonData(action string) map[string]any {
-	data := map[string]any{
-		"action": action, "success": true,
-		"post_number": r.post.Number, "post_url": r.post.URL, "revision_number": r.post.RevisionNumber,
+	data := map[string]any{"action": action, "success": true}
+	if action == "list-allowed-tags" {
+		data["allowed_tags"] = r.allowedTags
+		return data
 	}
+	data["post_number"] = r.post.Number
+	data["post_url"] = r.post.URL
+	data["revision_number"] = r.post.RevisionNumber
 	if !r.timestamp.IsZero() {
 		data["timestamp_id"] = r.timestamp.String()
 	}
 	switch action {
+	case "add-tag", "remove-tag":
+		data["changed"] = r.changed
+		fallthrough
+	case "list-tags":
+		tags := r.post.Tags
+		if tags == nil {
+			tags = []string{}
+		}
+		data["tags"] = tags
 	case "list":
 		data["entries"] = r.entries
 	case "get":
@@ -48,12 +61,34 @@ func (r result) jsonData(action string) map[string]any {
 
 func (r result) print(w io.Writer, action string) {
 	switch action {
-	case "list", "get":
+	case "list-allowed-tags":
+		if len(r.allowedTags) == 0 {
+			fmt.Fprintln(w, "許可されたタグはありません")
+		}
+		for _, tag := range r.allowedTags {
+			if tag.Description == "" {
+				fmt.Fprintln(w, tag.Name)
+			} else {
+				fmt.Fprintf(w, "%s  %s\n", tag.Name, tag.Description)
+			}
+		}
+		return
+	case "list", "get", "list-tags", "add-tag", "remove-tag":
 		fmt.Fprintf(w, "投稿 #%d (リビジョン %d): %s\n", r.post.Number, r.post.RevisionNumber, terminalText(r.post.URL))
 	default:
 		fmt.Fprintf(w, "✓ %s\n  投稿: %s\n", r.message, terminalText(r.post.URL))
 	}
 	switch action {
+	case "list-tags", "add-tag", "remove-tag":
+		if r.message != "" {
+			fmt.Fprintln(w, "✓", r.message)
+		}
+		if len(r.post.Tags) == 0 {
+			fmt.Fprintln(w, "タグはありません")
+		}
+		for _, tag := range r.post.Tags {
+			fmt.Fprintln(w, terminalText(tag))
+		}
 	case "list":
 		if len(r.entries) == 0 {
 			fmt.Fprintln(w, "エントリはありません")
@@ -90,11 +125,15 @@ func terminalText(text string) string {
 		if r == '\n' || r == '\t' {
 			return r
 		}
-		if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) {
+		if isTerminalControl(r) {
 			return unicode.ReplacementChar
 		}
 		return r
 	}, text)
+}
+
+func isTerminalControl(r rune) bool {
+	return unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r)
 }
 
 func printPermalink(w io.Writer, url string) {
