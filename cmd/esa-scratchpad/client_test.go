@@ -23,7 +23,7 @@ func TestSelectDailyPost(t *testing.T) {
 			api.post = dailyPost(entryBlock(entryID, "対象"))
 			api.newerChild = true
 			invoke(t, 0, append(args, "-d", day)...)
-			api.wantRequests(t, searchRequest, updateRequest)
+			api.wantRequests(t, searchRequest, getRequest, updateRequest)
 			if api.query != `on:"`+category+`"` {
 				t.Errorf("query = %q", api.query)
 			}
@@ -117,13 +117,13 @@ func TestWriteFailure(t *testing.T) {
 		t.Run(tc.args[0], func(t *testing.T) {
 			api := setupCLI(t)
 			api.writeStatus = tc.status
-			method := createRequest
+			want := []string{searchRequest, createRequest}
 			if tc.args[0] != "add" {
 				api.post = dailyPost(entryBlock(entryID, "元のメモ"))
-				method = updateRequest
+				want = []string{searchRequest, getRequest, updateRequest}
 			}
 			checkJSONError(t, tc.message, 0, append(tc.args, "-d", day)...)
-			api.wantRequests(t, searchRequest, method)
+			api.wantRequests(t, want...)
 		})
 	}
 }

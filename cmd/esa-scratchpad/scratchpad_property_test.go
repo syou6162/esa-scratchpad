@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -16,8 +18,13 @@ import (
 // 同じ秒の狭い範囲からIDを選び、衝突や存在しないIDへの操作も繰り返し発生させる。
 func TestEntrySequenceProperty(t *testing.T) {
 	api := setupCLI(t)
+	path := filepath.Join(os.Getenv("XDG_STATE_HOME"), "esa-scratchpad", "posts.json")
 	rapid.Check(t, func(t *rapid.T) {
-		*api = fakeESA{}
+		*api = fakeESA{searchBody: `{"posts":[],"total_count":0}`}
+		// 各試行を新規記事から始める。試行内では検索に一切反映しない。
+		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
 		model := map[int]string{}
 		title := "ラクガキ帳"
 		hour := rapid.IntRange(0, 23).Draw(t, "hour")
@@ -63,15 +70,15 @@ func TestEntrySequenceProperty(t *testing.T) {
 			var stdout, stderr strings.Builder
 			code := run(args, &stdout, &stderr)
 			if missing {
-				if code != 1 || stdout.Len() != 0 || !slices.Equal(api.requests, []string{searchRequest}) {
+				if code != 1 || stdout.Len() != 0 || !slices.Equal(api.requests, []string{getRequest}) {
 					t.Fatalf("missing %v: exit %d, requests %v", args, code, api.requests)
 				}
 			} else {
-				op := updateRequest
+				read, op := getRequest, updateRequest
 				if step == 0 {
-					op = createRequest
+					read, op = searchRequest, createRequest
 				}
-				if code != 0 || !slices.Equal(api.requests, []string{searchRequest, op}) {
+				if code != 0 || !slices.Equal(api.requests, []string{read, op}) {
 					t.Fatalf("%v: exit %d, requests %v, err %s", args, code, api.requests, stderr.String())
 				}
 				var response struct {

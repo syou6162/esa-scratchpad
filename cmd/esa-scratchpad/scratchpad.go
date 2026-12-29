@@ -86,34 +86,28 @@ func (o options) execute(ctx context.Context, now time.Time, stderr io.Writer) (
 			cmd.images = append(cmd.images, staged)
 		}
 	}
-	return cmd.apply(ctx, cfg)
-}
-
-func findDailyPost(ctx context.Context, client *esa.Client, category string) (*esa.Post, error) {
-	// category: は部分一致のため、更新の新しい子カテゴリが日別記事を隠してしまう。
-	found, err := client.SearchPosts(ctx, esa.SearchPostsInput{
-		Query: fmt.Sprintf("on:%q", category), PerPage: 1,
-	})
+	// 検証や画像のローカルコピーで他のCLIを待たせない。記事を特定する
+	// 前にロックを取り、画像送信・記事保存・番号の記録まで保持する。
+	dir, err := stateDir()
 	if err != nil {
-		return nil, apiError("検索", err)
+		return result{}, err
 	}
-	// 改名済みのラクガキ帳もあるため、タイトルや更新順では対象を特定できない。
-	if found.TotalCount > 1 {
-		return nil, fmt.Errorf("対象カテゴリに複数の記事があります。記事を変更しません: %s", category)
+	lock, err := acquireWriteLock(ctx, dir)
+	if err != nil {
+		return result{}, err
 	}
-	if len(found.Posts) == 0 {
-		return nil, nil
+	defer lock.Close()
+	index, err := readPostIndex(dir)
+	if err != nil {
+		return result{}, err
 	}
-	post := &found.Posts[0]
-	if post.Category != category {
-		return nil, fmt.Errorf("検索結果のカテゴリが対象と一致しません: %q (対象: %q)", post.Category, category)
-	}
-	return post, nil
+	posts := dailyPosts{client: cfg.client, dir: dir, index: index, warn: stderr}
+	return cmd.apply(ctx, cfg, posts)
 }
 
-func (cmd command) apply(ctx context.Context, cfg config) (result, error) {
+func (cmd command) apply(ctx context.Context, cfg config, posts dailyPosts) (result, error) {
 	category := cfg.prefix + "/" + cmd.date.Format("2006/01/02")
-	post, err := findDailyPost(ctx, cfg.client, category)
+	post, err := posts.lookup(ctx, category)
 	if err != nil {
 		return result{}, err
 	}
@@ -154,12 +148,12 @@ func (cmd command) apply(ctx context.Context, cfg config) (result, error) {
 		}
 	}
 	if post == nil {
-		created, err := cfg.client.CreatePost(ctx, esa.CreatePostInput{
+		created, err := posts.create(ctx, esa.CreatePostInput{
 			Name: cfg.postName, Category: category, BodyMD: scratchpad.Entries{entry}.Body(),
 			Tags: withWeekday(nil, cmd.date), Message: "新規作成",
 		})
 		if err != nil {
-			return result{}, apiError("作成", err)
+			return result{}, err
 		}
 		return result{post: created, timestamp: entry.TimestampID, message: "エントリを投稿しました"}, nil
 	}

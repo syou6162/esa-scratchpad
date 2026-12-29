@@ -54,13 +54,13 @@ func TestDailyPostLifecycle(t *testing.T) {
 		{[]string{"delete", "-t", entryID}, entryID, updates("", "エントリ削除"), ""},
 		{[]string{"add", "-t", entryID, "--text", "再追加"}, entryID, updates(restored, "エントリ追加"), restored},
 	} {
-		method := updateRequest
+		read, method := getRequest, updateRequest
 		if api.post == nil {
-			method = createRequest
+			read, method = searchRequest, createRequest
 		}
 		api.requests = nil
 		out, errs := invoke(t, 0, append(step.args, "--date", day, "--json")...)
-		api.wantRequests(t, searchRequest, method)
+		api.wantRequests(t, read, method)
 		if api.query != `on:"`+category+`"` {
 			t.Fatalf("%v searched %q", step.args, api.query)
 		}
@@ -160,7 +160,7 @@ func TestEditExistingMarkdown(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, _ := invoke(t, 0, "edit", "--date", day, "--text-file", file, "--timestamp", entryID)
-	api.wantRequests(t, searchRequest, updateRequest)
+	api.wantRequests(t, searchRequest, getRequest, updateRequest)
 	want := entryBlock(entryID, "変更後\n- 項目") + "\n\n" + earlier
 	if api.post["body_md"] != want || !reflect.DeepEqual(api.post["tags"], []any{"記録", "火曜日"}) {
 		t.Fatalf("post=%#v", api.post)
@@ -195,7 +195,11 @@ func TestNoWriteOnBadTarget(t *testing.T) {
 				api.post = dailyPost(tc.body)
 			}
 			_, errs := invoke(t, 1, append(tc.args, "-d", day)...)
-			api.wantRequests(t, searchRequest)
+			if tc.body != "" {
+				api.wantRequests(t, searchRequest, getRequest)
+			} else {
+				api.wantRequests(t, searchRequest)
+			}
 			if !strings.Contains(errs, tc.want) {
 				t.Fatalf("error %q should contain %q", errs, tc.want)
 			}

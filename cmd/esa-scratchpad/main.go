@@ -155,7 +155,11 @@ func (o options) printError(w io.Writer, err error) {
 	var validation *scratchpad.ValidationError
 	if o.json {
 		data := map[string]any{"success": false, "action": o.action, "error": err.Error()}
-		if errors.As(err, &validation) {
+		if errors.Is(err, errLockTimeout) {
+			data["error"] = "lock_timeout"
+			data["message"] = errLockTimeout.Error()
+			data["retryable"] = true
+		} else if errors.As(err, &validation) {
 			data["error"] = "バリデーションエラー"
 			data["issues"] = validation.Issues
 		}

@@ -18,7 +18,6 @@ import (
 const (
 	imagePolicyRequest = "POST /v1/teams/demo/attachments/policies"
 	imageUploadURL     = "https://storage.example.com/files?q=signed"
-	imageGetRequest    = "GET " + postsPath + "/729"
 )
 
 // 記事の検索・作成・更新はfakeESAに任せ、ポリシー取得と画像送信も同じ履歴に記録する。
@@ -58,7 +57,7 @@ func setupImageCLI(t *testing.T) *imageTransport {
 func (api *imageTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	request := r.Method + " " + r.URL.Path
 	upload := r.Method == http.MethodPost && r.URL.String() == imageUploadURL
-	if request != imagePolicyRequest && request != imageGetRequest && !upload {
+	if request != imagePolicyRequest && !upload {
 		return api.fakeESA.RoundTrip(r)
 	}
 	if r.Body != nil {
@@ -72,9 +71,6 @@ func (api *imageTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	headers := http.Header{}
 	var payload any
 	switch {
-	case request == imageGetRequest:
-		api.requests = append(api.requests, request)
-		payload = api.post
 	case request == imagePolicyRequest:
 		var in struct {
 			Name, Type string
@@ -152,17 +148,19 @@ func TestImageUploadAndPost(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			api := setupImageCLI(t)
+			reads := []string{searchRequest}
 			check, write := searchRequest, createRequest
 			if tc.existing {
 				api.post = dailyPost(initial+other, "記録")
-				check, write = imageGetRequest, updateRequest
+				reads = append(reads, getRequest)
+				check, write = getRequest, updateRequest
 			}
 			args := []string{tc.action, "-t", entryID, "-d", day, "--json", "--image", filepath.Join(api.dir, "a.png"), "--image", filepath.Join(api.dir, "b.png")}
 			if tc.text != "" {
 				args = append(args, "--text", tc.text)
 			}
 			out, stderr := invoke(t, 0, args...)
-			api.wantRequests(t, searchRequest, "policy a.png", "upload a.png", "policy b.png", "upload b.png", check, write)
+			api.wantRequests(t, append(reads, "policy a.png", "upload a.png", "policy b.png", "upload b.png", check, write)...)
 			if api.post["body_md"] != tc.want {
 				t.Fatalf("body = %q, want %q", api.post["body_md"], tc.want)
 			}
@@ -275,7 +273,7 @@ func TestImageFailureDoesNotWrite(t *testing.T) {
 						api.post = nil
 					}
 				}
-				requests = append(requests, imageGetRequest)
+				requests = append(requests, getRequest)
 			case "concurrent creation":
 				args[0], api.post = "add", nil
 				api.afterUpload = func() { api.post = dailyPost(before) }
@@ -284,6 +282,9 @@ func TestImageFailureDoesNotWrite(t *testing.T) {
 				args[0], api.post = "add", nil
 				api.afterUpload = func() { api.searchStatus = 500 }
 				requests = append(requests, searchRequest)
+			}
+			if api.post != nil {
+				requests = append([]string{searchRequest, getRequest}, requests[1:]...)
 			}
 			_, stderr := invoke(t, 1, args...)
 			api.wantRequests(t, requests...)
