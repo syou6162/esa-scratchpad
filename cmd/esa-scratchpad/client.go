@@ -1,8 +1,6 @@
 package main
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -41,7 +39,11 @@ func loadConfig(stderr io.Writer) (config, error) {
 	if !ok {
 		name = "ラクガキ帳"
 	}
-	httpClient := &http.Client{Transport: esaTransport{stderr}, Timeout: 60 * time.Second}
+	httpClient := &http.Client{
+		Transport: esaTransport{stderr}, Timeout: 60 * time.Second,
+		// リダイレクト先への画像の再送や、GETの成功をアップロード成功とみなすことを防ぐ。
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
 	return config{
 		client:   esa.NewClient(team, token, esa.WithHTTPClient(httpClient)),
 		prefix:   prefix,
@@ -60,6 +62,13 @@ type esaTransport struct {
 var errRateLimit = errors.New("rate limit exceeded")
 
 func (t esaTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	// 画像の送信先はアップロードポリシーで指定される。
+	if req.URL.Scheme != "https" {
+		if req.Body != nil {
+			req.Body.Close()
+		}
+		return nil, errors.New("HTTPS以外の送信先は使用できません")
+	}
 	resp, err := http.DefaultTransport.RoundTrip(req)
 	if err != nil {
 		return nil, err
@@ -73,30 +82,7 @@ func (t esaTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		resp.Body.Close()
 		return nil, errRateLimit
 	}
-	if req.URL.Query().Has("q") && resp.StatusCode/100 == 2 {
-		if err := validateSearchCount(resp); err != nil {
-			return nil, err
-		}
-	}
 	return resp, nil
-}
-
-// esa-goのSearchResult.TotalCountはintなので、欠落・nullと0を区別できない。
-// 新規投稿の判断に使うため、デコード前に件数を確認し、同じ本文をesa-goに渡す。
-func validateSearchCount(resp *http.Response) error {
-	defer resp.Body.Close()
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return err
-	}
-	var result struct {
-		TotalCount *int `json:"total_count"`
-	}
-	if err := json.Unmarshal(body, &result); err != nil || result.TotalCount == nil {
-		return errors.New("検索結果に有効なtotal_countがありません")
-	}
-	resp.Body = io.NopCloser(bytes.NewReader(body))
-	return nil
 }
 
 func apiError(operation string, err error) error {

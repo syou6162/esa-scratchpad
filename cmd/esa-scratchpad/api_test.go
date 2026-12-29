@@ -32,6 +32,7 @@ type fakeESA struct {
 	newerChild                bool
 	post, lastWrite           map[string]any
 	searchBody                string
+	searchReader              io.Reader
 	searchStatus, writeStatus int
 	remaining                 string
 	networkErr                error
@@ -130,7 +131,11 @@ func (api *fakeESA) RoundTrip(r *http.Request) (*http.Response, error) {
 	if api.remaining != "" {
 		h.Set("X-RateLimit-Remaining", api.remaining)
 	}
-	return &http.Response{StatusCode: status, Header: h, Body: io.NopCloser(strings.NewReader(raw)), Request: r}, nil
+	var body io.Reader = strings.NewReader(raw)
+	if request == searchRequest && api.searchReader != nil {
+		body = api.searchReader
+	}
+	return &http.Response{StatusCode: status, Header: h, Body: io.NopCloser(body), Request: r}, nil
 }
 
 func (api *fakeESA) wantRequests(t *testing.T, want ...string) {
