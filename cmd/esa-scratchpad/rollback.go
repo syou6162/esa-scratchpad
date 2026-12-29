@@ -95,9 +95,10 @@ func (cmd command) restore(ctx context.Context, cfg config, warn io.Writer) (res
 	}
 
 	message := cmd.changeMessage(fmt.Sprintf("リビジョン %d に復元", plan.target))
+	// WIPを省略するとesaは復元先の状態を引き継ぐ。現在の下書き・公開状態を維持する。
 	var status writeStatus
 	restored, err := cfg.client.RollbackRevision(context.WithValue(ctx, writeStatusKey{}, &status), esa.RollbackRevisionInput{
-		PostNumber: post.Number, RevisionNumber: plan.target, Message: &message,
+		PostNumber: post.Number, RevisionNumber: plan.target, Message: &message, WIP: &current.WIP,
 	})
 	if err != nil || restored.RevisionNumber <= plan.expected || (restored.Category != "" && restored.Category != post.Category) {
 		// POST後は応答が壊れていても復元済みの可能性がある。応答本文や変更理由は出力しない。
@@ -105,7 +106,7 @@ func (cmd command) restore(ctx context.Context, cfg config, warn io.Writer) (res
 		if status != 0 {
 			detail = fmt.Sprintf(" (HTTP %d)", status)
 		}
-		return result{}, fmt.Errorf("記事 #%d の復元結果を確認できません%s。再送せず list-revisions -p %d で履歴を確認してください", post.Number, detail, post.Number)
+		return result{}, fmt.Errorf("記事 #%d の復元結果を確認できません%s。再送せず list-revisions -p %d で履歴を確認してください。-c を使った場合は同じ値を指定してください", post.Number, detail, post.Number)
 	}
 	if restored.RevisionNumber-plan.expected > 1 {
 		fmt.Fprintf(warn, "Warning: 記事 #%d は復元済みですが、リビジョンが %d から %d に進みました。ほかの変更を上書きした可能性があります。再送せず編集履歴を確認してください。\n", post.Number, plan.expected, restored.RevisionNumber)

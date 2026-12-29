@@ -17,7 +17,8 @@ func setupRollback(t *testing.T) *fakeESA {
 	t.Setenv(allowedTagsEnv, exampleTags)
 	api.post = dailyPost("現在の本文", "月曜日", "卓球")
 	api.post["revision_number"] = 9
-	api.revisionBody = `{"revision":{"number":7,"name":"以前のタイトル","category":"` + category + `",
+	api.post["wip"] = true
+	api.revisionBody = `{"revision":{"number":7,"wip":false,"name":"以前のタイトル","category":"` + category + `",
 		"tags":["読書","月曜日"],"body_md":"以前の本文","diff":"前版の差分"}}`
 	api.updateBody = `{"number":729,"revision_number":10}`
 	return api
@@ -38,7 +39,7 @@ func TestRollback(t *testing.T) {
 	out, stderr := invoke(t, 0, "rollback", "--post-number", "729", "--revision-number", "7",
 		"--expected-revision", "9", "--change-reason", reason, "--json")
 	api.wantRequests(t, getRequest, revisionRequest, getRequest, rollbackRequest)
-	if !reflect.DeepEqual(api.lastWrite, map[string]any{"message": "リビジョン 7 に復元: " + reason}) {
+	if !reflect.DeepEqual(api.lastWrite, map[string]any{"message": "リビジョン 7 に復元: " + reason, "wip": true}) {
 		t.Fatalf("unexpected rollback payload: %#v", api.lastWrite)
 	}
 	if data, err := os.ReadFile(path); err != nil || string(data) != "broken" {
@@ -57,6 +58,8 @@ func TestRollback(t *testing.T) {
 func TestRollbackPlain(t *testing.T) {
 	api := setupRollback(t)
 	t.Setenv(allowedTagsEnv, "[]")
+	api.post["wip"] = false
+	api.revisionBody = strings.Replace(api.revisionBody, `"wip":false`, `"wip":true`, 1)
 	api.post["tags"] = []string{}
 	api.revisionBody = strings.Replace(api.revisionBody, `["読書","月曜日"]`, "[]", 1)
 	api.updateBody = `{"number":729,"revision_number":10,"url":"` + testURL + `\u001b","category":"` + category + `"}`
@@ -64,7 +67,7 @@ func TestRollbackPlain(t *testing.T) {
 	out, stderr := invoke(t, 0, "rollback", "-p729", "-r7", "--expected-revision=9", "-c", "日報/ラクガキ帳")
 	api.wantRequests(t, getRequest, revisionRequest, getRequest, rollbackRequest)
 	const want = "✓ 投稿 #729 をリビジョン 7 の内容に復元しました (リビジョン 9 → 10)\n  投稿: " + testURL + "�\n"
-	if out != want || stderr != "" || !reflect.DeepEqual(api.lastWrite, map[string]any{"message": "リビジョン 7 に復元"}) {
+	if out != want || stderr != "" || !reflect.DeepEqual(api.lastWrite, map[string]any{"message": "リビジョン 7 に復元", "wip": false}) {
 		t.Fatalf("stdout=%q stderr=%q payload=%v", out, stderr, api.lastWrite)
 	}
 }
@@ -179,7 +182,7 @@ func (api rollbackTransport) RoundTrip(req *http.Request) (*http.Response, error
 
 func TestRollbackRechecksBeforeWrite(t *testing.T) {
 	for field, value := range map[string]any{
-		"revision_number": 10, "name": "別のタイトル", "body_md": "ブラウザから追記", "wip": true,
+		"revision_number": 10, "name": "別のタイトル", "body_md": "ブラウザから追記", "wip": false,
 		"category": "日報/ラクガキ帳/2026/05/19", "tags": []string{"卓球", "月曜日"},
 		"missing tags": nil, "not found": nil,
 	} {
@@ -222,9 +225,11 @@ func TestRollbackUncertainResult(t *testing.T) {
 			case "lost response":
 				http.DefaultTransport = rollbackTransport{fakeESA: api, loseResponse: true}
 			}
-			_, stderr := invoke(t, 1, "rollback", "-p729", "-r7", "--expected-revision=9", "--json")
+			t.Setenv("ESA_CATEGORY_PREFIX", "別")
+			_, stderr := invoke(t, 1, "rollback", "-c", "日報/ラクガキ帳", "-p729", "-r7", "--expected-revision=9", "--json")
 			api.wantRequests(t, getRequest, revisionRequest, getRequest, rollbackRequest)
 			if !json.Valid([]byte(stderr)) || !strings.Contains(stderr, "再送せず list-revisions -p 729") ||
+				!strings.Contains(stderr, "-c を使った場合は同じ値") ||
 				strings.Contains(stderr, "retryable") || (name == "server error") != strings.Contains(stderr, "HTTP 500") ||
 				(name == "lost response" && strings.Contains(stderr, "HTTP")) {
 				t.Fatal(stderr)

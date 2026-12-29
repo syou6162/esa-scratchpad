@@ -101,7 +101,7 @@ esa-scratchpad rollback -p "$post_number" -r "$target_revision" \
 
 最新版が変わっていたら、番号だけを差し替えず履歴と影響を確認し直す。ロック中でも別端末やブラウザからの編集は可能。成功時も標準エラー出力を読み、競合の警告や、復元リクエストの失敗・タイムアウトがあれば再送せずに履歴を確認する。
 
-復元すると過去の履歴を残したまま新しい版が作られる。`get-revision` で結果を確認し、記事URL (`post_url`)、復元先 (`restored_from_revision_number`)、復元直前に確認した版 (`previous_revision_number`)、復元後の版 (`revision_number`) と消えた変更を報告する。
+復元すると過去の履歴を残したまま新しい版が作られる。下書き・公開状態 (WIP) は復元直前の状態を維持する。`get-revision` で結果を確認し、記事URL (`post_url`)、復元先 (`restored_from_revision_number`)、復元直前に確認した版 (`previous_revision_number`)、復元後の版 (`revision_number`) と消えた変更を報告する。
 
 ## 記事のタグ管理
 

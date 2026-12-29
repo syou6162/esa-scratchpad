@@ -56,7 +56,7 @@ go test -race -run 'Test(ChangeReason|Revision|ListRevisions|GetRevision)' ./cmd
 
 ## 日別記事全体の復元
 
-`TestRollback` は、記事番号で最新版と復元先を取得し、直前に再確認してから変更メッセージだけを専用APIに送ることを確認します。`TestConcurrentRollbackAfterTag` では別プロセスのタグ更新が終わるまで復元処理が待ち、確認済みの版と一致しなくなった時点で書き込まずに終了します。
+`TestRollback` と `TestRollbackPlain` は、最新版と復元先の下書き・公開状態が異なる両方向で、専用APIに変更メッセージと復元直前のWIPだけを送ることを確認します。`TestConcurrentRollbackAfterTag` では別プロセスのタグ更新が終わるまで復元処理が待ち、確認済みの版と一致しなくなった時点で書き込まずに終了します。
 
 `TestRollbackRechecksBeforeWrite` は復元先の取得中に別経路で変更される場合、`TestRollbackUncertainResult` は復元の応答を失った場合や内容を検証できない場合を再現します。どちらも復元リクエストを再送しません。
 
