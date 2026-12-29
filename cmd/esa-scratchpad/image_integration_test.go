@@ -277,7 +277,7 @@ func TestRejectHTTPUploadClosesBody(t *testing.T) {
 func TestImageFailureDoesNotWrite(t *testing.T) {
 	before := entryBlock(entryID, "元の本文")
 	for _, name := range []string{
-		"missing ID", "duplicate ID", "broken post", "empty name", "policy", "bad URL",
+		"missing ID", "duplicate ID", "broken post", "empty name", "missing updater", "missing revision", "policy", "bad URL",
 		"insecure endpoint", "insecure URL", "redirect", "second upload", "concurrent edit",
 		"revision", "tags", "category", "post deleted", "concurrent creation", "search failed",
 	} {
@@ -296,6 +296,15 @@ func TestImageFailureDoesNotWrite(t *testing.T) {
 				requests = requests[:1]
 			case "broken post":
 				api.post = dailyPost("手書き")
+				requests = requests[:1]
+			case "missing updater":
+				delete(api.post, "updated_by")
+				wantError = "更新者"
+				requests = requests[:1]
+			case "missing revision":
+				args[0] = "add"
+				delete(api.post, "revision_number")
+				wantError = "リビジョン"
 				requests = requests[:1]
 			case "empty name":
 				args[0], api.post = "add", nil

@@ -6,6 +6,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -13,6 +14,14 @@ import (
 
 	"pgregory.net/rapid"
 )
+
+// 曜日タグが既にある記事では、タグを送り直さず直前の版をマージの基準にする。
+func checkDailyEntryPatch(t *rapid.T, patch map[string]any, before string, revision int) {
+	want := map[string]any{"body_md": before, "number": float64(revision), "user": "editor"}
+	if _, sentTags := patch["tags"]; sentTags || !reflect.DeepEqual(patch["original_revision"], want) {
+		t.Fatalf("patch=%v, want original_revision=%v without tags", patch, want)
+	}
+}
 
 // コマンドを実行するたびに、IDと本文だけを持つ独立したモデルと記事全体を比較する。
 // 同じ秒の狭い範囲からIDを選び、衝突や存在しないIDへの操作も繰り返し発生させる。
@@ -27,6 +36,8 @@ func TestEntrySequenceProperty(t *testing.T) {
 		}
 		model := map[int]string{}
 		title := "ラクガキ帳"
+		var body string
+		revision := 0
 		hour := rapid.IntRange(0, 23).Draw(t, "hour")
 		id := func(slot int) string { return fmt.Sprintf("%02d3059%06d", hour, slot) }
 		count := rapid.IntRange(2, 12).Draw(t, "operations")
@@ -81,6 +92,10 @@ func TestEntrySequenceProperty(t *testing.T) {
 				if code != 0 || !slices.Equal(api.requests, []string{read, op}) {
 					t.Fatalf("%v: exit %d, requests %v, err %s", args, code, api.requests, stderr.String())
 				}
+				if step > 0 && action != "rename" {
+					checkDailyEntryPatch(t, api.lastWrite, body, revision)
+				}
+				revision++
 				var response struct {
 					ID string `json:"timestamp_id"`
 				}
@@ -97,8 +112,9 @@ func TestEntrySequenceProperty(t *testing.T) {
 			for _, k := range keys {
 				blocks = append(blocks, entryBlock(id(k), model[k]))
 			}
-			if want := strings.Join(blocks, "\n\n"); api.post["body_md"] != want || api.post["name"] != title {
-				t.Fatalf("step %d %v: got %v, want title=%q body=%q", step, args, api.post, title, want)
+			body = strings.Join(blocks, "\n\n")
+			if api.post["body_md"] != body || api.post["name"] != title || api.post["revision_number"] != revision {
+				t.Fatalf("step %d %v: got %v, want title=%q body=%q revision=%d", step, args, api.post, title, body, revision)
 			}
 		}
 	})

@@ -51,6 +51,22 @@ func TestAddWhileSearchLags(t *testing.T) {
 	}
 }
 
+// 検索結果ではなく、番号で取得した最新の未整形の本文・版・更新者を送る。
+func TestDailyUpdateMergeBase(t *testing.T) {
+	api := setupCLI(t)
+	api.searchBody = searchSnapshot(t, dailyPost(entryBlock(entryID, "古いメモ")))
+	raw := strings.ReplaceAll(entryBlock(entryID, "最新のメモ"), "\n", "\r\n")
+	api.post = dailyPost(raw, "月曜日")
+	api.post["revision_number"] = 8
+	api.post["updated_by"] = map[string]any{"screen_name": "other"}
+	invoke(t, 0, "add", "-d", day, "--text", "追加")
+	api.wantRequests(t, searchRequest, getRequest, updateRequest)
+	want := map[string]any{"body_md": raw, "number": float64(8), "user": "other"}
+	if !reflect.DeepEqual(api.lastWrite["original_revision"], want) {
+		t.Fatalf("patch=%v, want original_revision=%v", api.lastWrite, want)
+	}
+}
+
 func TestDirectLookupRejectsStaleTarget(t *testing.T) {
 	for _, name := range []string{"cached missing", "cached moved", "cached forbidden", "cached server error", "cold moved", "cold deleted", "cached ambiguous"} {
 		t.Run(name, func(t *testing.T) {

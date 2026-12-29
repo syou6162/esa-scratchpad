@@ -24,7 +24,11 @@ func entryBlock(id, text string) string {
 }
 
 func dailyPost(body string, tags ...string) map[string]any {
-	return map[string]any{"number": 729, "url": testURL, "revision_number": 1, "category": category, "name": "既存のメモ", "body_md": body, "tags": tags}
+	return map[string]any{
+		"number": 729, "url": testURL, "revision_number": 1, "category": category,
+		"name": "既存のメモ", "body_md": body, "tags": tags,
+		"updated_by": map[string]any{"screen_name": "editor", "name": "表示名"},
+	}
 }
 
 func TestDailyPostLifecycle(t *testing.T) {
@@ -37,7 +41,7 @@ func TestDailyPostLifecycle(t *testing.T) {
 	restored := entryBlock(entryID, "再追加")
 	tags := []any{"月曜日"}
 	updates := func(body, message string) map[string]any {
-		return map[string]any{"body_md": body, "tags": tags, "message": message}
+		return map[string]any{"body_md": body, "message": message}
 	}
 	create := map[string]any{"name": "ラクガキ帳", "category": category, "body_md": initial, "tags": tags, "message": "新規作成", "wip": false}
 	for i, step := range []struct {
@@ -57,6 +61,9 @@ func TestDailyPostLifecycle(t *testing.T) {
 		read, method := getRequest, updateRequest
 		if api.post == nil {
 			read, method = searchRequest, createRequest
+		}
+		if method == updateRequest && step.args[0] != "rename" {
+			step.write["original_revision"] = map[string]any{"body_md": api.post["body_md"], "number": float64(i), "user": "editor"}
 		}
 		api.requests = nil
 		out, errs := invoke(t, 0, append(step.args, "--date", day, "--json")...)
@@ -165,7 +172,7 @@ func TestEditExistingMarkdown(t *testing.T) {
 	out, _ := invoke(t, 0, "edit", "--date", day, "--text-file", file, "--timestamp", entryID)
 	api.wantRequests(t, searchRequest, getRequest, updateRequest)
 	want := entryBlock(entryID, "変更後\n- 項目") + "\n\n" + earlier
-	if api.post["body_md"] != want || !reflect.DeepEqual(api.post["tags"], []any{"記録", "火曜日"}) {
+	if api.post["body_md"] != want || !reflect.DeepEqual(api.post["tags"], []string{"記録", "火曜日"}) {
 		t.Fatalf("post=%#v", api.post)
 	}
 	if out != "✓ エントリを修正しました\n  投稿: "+testURL+"\n  タイムスタンプ: 15:30\n  メモ: "+testURL+"#"+entryID+"\n" {
@@ -205,6 +212,30 @@ func TestNoWriteOnBadTarget(t *testing.T) {
 			}
 			if !strings.Contains(errs, tc.want) {
 				t.Fatalf("error %q should contain %q", errs, tc.want)
+			}
+		})
+	}
+}
+
+func TestDailyUpdateWeekday(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		tags []string
+		send []any
+	}{
+		{"empty list", []string{}, []any{"月曜日"}},
+		{"append weekday", []string{"記録"}, []any{"記録", "月曜日"}},
+		{"existing weekday", []string{"火曜日", "記録"}, nil},
+		{"unknown tags", nil, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			api := setupCLI(t)
+			api.post = dailyPost(entryBlock(entryID, "記録"), tc.tags...)
+			invoke(t, 0, "edit", "-d", day, "-t", entryID, "--text", "更新")
+			api.wantRequests(t, searchRequest, getRequest, updateRequest)
+			tags, sent := api.lastWrite["tags"]
+			if sent != (tc.send != nil) || (sent && !reflect.DeepEqual(tags, tc.send)) {
+				t.Fatalf("patch=%v, want tags=%v", api.lastWrite, tc.send)
 			}
 		})
 	}

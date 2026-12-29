@@ -119,8 +119,8 @@ func apiError(operation string, err error) error {
 	return fmt.Errorf("API%sエラー: %w", operation, err)
 }
 
-// esa-go の UpdatePostName は wip=false を固定し、UpdatePostBodyOnly は
-// original_revision を指定できない。この2操作は更新対象の項目を明示する。
+// esa-go の改名は wip=false を固定し、本文更新では original_revision を
+// 指定できない。この2操作は更新対象の項目を明示する。
 func (cfg config) patchPost(ctx context.Context, number int, fields map[string]any) (*esa.Post, error) {
 	body, err := json.Marshal(map[string]any{"post": fields})
 	if err != nil {

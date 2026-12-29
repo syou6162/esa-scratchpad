@@ -42,3 +42,13 @@ func findByLine(entries scratchpad.Entries, line string) (*scratchpad.Entry, err
 	}
 	return found, nil
 }
+
+// 本文が競合しなくても、別端末が同じ識別行を別のメモに追加していることがある。
+func matchesUpsertTarget(body, line string, id scratchpad.TimestampID) bool {
+	entries, err := scratchpad.ParseEntries(body)
+	if err != nil {
+		return false
+	}
+	target, err := findByLine(entries, line)
+	return err == nil && target != nil && target.TimestampID == id
+}

@@ -183,10 +183,6 @@ func (cmd command) apply(ctx context.Context, cfg config, posts dailyPosts) (res
 		return cmd.updateMetadata(ctx, cfg, post, posts.warn)
 	}
 
-	// 番号指定の本文更新で3方向マージができない場合は、画像の送信前に止める。
-	if cmd.postNumber != 0 && (post.RevisionNumber <= 0 || strings.TrimSpace(post.UpdatedBy.ScreenName) == "") {
-		return result{}, errors.New("変更前のリビジョン番号と最終更新者を確認できないため本文を更新できません")
-	}
 	entries, err := parseEntries(post)
 	if err != nil {
 		return result{}, err
@@ -207,6 +203,10 @@ func (cmd command) apply(ctx context.Context, cfg config, posts dailyPosts) (res
 			cmd.action, operation = "edit", "updated"
 			cmd.timestamp = found.TimestampID
 		}
+	}
+	// 実際に更新するときだけ、画像送信前に3方向マージの基準を確認する。
+	if post != nil && (post.RevisionNumber <= 0 || strings.TrimSpace(post.UpdatedBy.ScreenName) == "") {
+		return result{}, errors.New("変更前のリビジョン番号と最終更新者を確認できないため本文を更新できません")
 	}
 	entry, err := cmd.targetEntry(entries)
 	if err != nil {
@@ -247,28 +247,28 @@ func (cmd command) apply(ctx context.Context, cfg config, posts dailyPosts) (res
 	if err != nil {
 		return result{}, err
 	}
+	if cmd.matchLine != "" && !matchesUpsertTarget(updated.BodyMD, cmd.matchLine, entry.TimestampID) {
+		return result{}, fmt.Errorf("記事 #%d の更新後に識別行とタイムスタンプIDから対象を一意に確認できません。再送せず get-post と list-revisions で本文と履歴を確認してください", post.Number)
+	}
 	return result{post: updated, timestamp: entry.TimestampID, operation: operation, message: success}, nil
 }
 
 func (cmd command) saveEntries(ctx context.Context, cfg config, post *esa.Post, body, message string, warn io.Writer) (*esa.Post, error) {
-	if cmd.postNumber == 0 {
-		updated, err := cfg.client.UpdatePost(ctx, esa.UpdatePostInput{
-			PostNumber: post.Number, BodyMD: body, Message: message, Tags: withWeekday(post.Tags, cmd.date),
-		})
-		if err != nil {
-			return nil, apiError("更新", err)
-		}
-		return updated, nil
-	}
-
 	// GET 後の別端末の編集を保持するため、整形前の本文をマージの基準にする。
-	// 最後のメモを削除するときも空の body_md を送る。タグや公開状態は送らない。
-	updated, err := cfg.patchPost(ctx, post.Number, map[string]any{
+	// 最後のメモを削除するときも空の body_md を送る。
+	fields := map[string]any{
 		"body_md": body, "message": message,
 		"original_revision": map[string]any{
 			"body_md": post.BodyMD, "number": post.RevisionNumber, "user": post.UpdatedBy.ScreenName,
 		},
-	})
+	}
+	// タグは配列ごと置換される。日付指定で曜日を補う場合だけ送り、一覧の欠落は空とみなさない。
+	if cmd.postNumber == 0 && post.Tags != nil {
+		if tags := withWeekday(post.Tags, cmd.date); len(tags) != len(post.Tags) {
+			fields["tags"] = tags
+		}
+	}
+	updated, err := cfg.patchPost(ctx, post.Number, fields)
 	if err != nil {
 		return nil, apiError("更新", err)
 	}
