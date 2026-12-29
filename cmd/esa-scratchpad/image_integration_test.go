@@ -195,7 +195,7 @@ func TestImageEditByPostNumber(t *testing.T) {
 		api, args := setup(t)
 		invoke(t, 0, args...)
 		api.wantRequests(t, getRequest, "policy a.png", "upload a.png", getRequest, updateRequest)
-		body := entryBlock(entryID, "元の本文\n\n![画像1](https://images.esa.io/uploads/a.png)") + other
+		body := strings.ReplaceAll(entryBlock(entryID, "元の本文\n\n![画像1](https://images.esa.io/uploads/a.png)")+other, "\n", "\r\n")
 		want := map[string]any{
 			"body_md": body, "message": "エントリ修正",
 			"original_revision": map[string]any{"body_md": original, "number": float64(9), "user": "editor"},

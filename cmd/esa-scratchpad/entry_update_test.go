@@ -134,26 +134,32 @@ func TestEntryUpdateNeedsOriginalRevision(t *testing.T) {
 }
 
 func TestEntryUpdateConcurrentMerge(t *testing.T) {
-	// CLIがメモを操作する直前に別端末からメモBを変更する。
-	const newID = "180000000000"
-	a := entryBlock(entryID, "日次集計\n変更前") + "\n\n"
-	b := entryBlock("130000000000", "古い内容")
-	changedB := entryBlock("130000000000", "別端末の修正")
-	before := a + b
+	// 手動で15時、18時、12時の順に並べた記事。CLIが12時を更新または19時を
+	// 追加する間に、別端末が15時のメモを編集する。順序・改行・空行も保持する。
+	const target, newID = "120000000000", "190000000000"
+	const gap = "\r\n\r\n"
+	block := func(id, text string) string {
+		return strings.ReplaceAll(entryBlock(id, text), "\n", "\r\n")
+	}
+	other := block("150000000000", "古い内容\n続き") + "\r\n" + gap + block("180000000000", "そのまま")
+	before := other + gap + block(target, "日次集計\n変更前")
+	remoteEdit := func(body string) string {
+		return strings.Replace(body, "古い内容", "別端末の修正", 1)
+	}
 	byDay := []string{searchRequest, getRequest, updateRequest}
 	byNumber := []string{getRequest, updateRequest}
 	for _, tc := range []struct {
 		name     string
 		args     []string
-		prefix   string // 更新後のメモBより前の本文
+		body     string // CLIが送信する本文
 		requests []string
 	}{
-		{"delete by number", []string{"delete", "-p729", "-t", entryID, "--expected-revision=9"}, "", byNumber},
-		{"add", []string{"add", "-d", day, "-t", newID, "--text", "追加"}, entryBlock(newID, "追加") + "\n\n" + a, byDay},
-		{"edit", []string{"edit", "-d", day, "-t", entryID, "--text", "変更後"}, entryBlock(entryID, "変更後") + "\n\n", byDay},
-		{"delete", []string{"delete", "-d", day, "-t", entryID}, "", byDay},
-		{"upsert insert", []string{"upsert", "-d", day, "-t", newID, "--match-line", "別集計", "--text", "別集計"}, entryBlock(newID, "別集計") + "\n\n" + a, byDay},
-		{"upsert update", []string{"upsert", "-d", day, "-t", newID, "--match-line", "日次集計", "--text", "日次集計\n変更後"}, entryBlock(entryID, "日次集計\n変更後") + "\n\n", byDay},
+		{"delete by number", []string{"delete", "-p729", "-t", target, "--expected-revision=9"}, other, byNumber},
+		{"add", []string{"add", "-d", day, "-t", newID, "--text", "追加"}, block(newID, "追加") + gap + before, byDay},
+		{"edit", []string{"edit", "-d", day, "-t", target, "--text", "変更後"}, other + gap + block(target, "変更後"), byDay},
+		{"delete", []string{"delete", "-d", day, "-t", target}, other, byDay},
+		{"upsert insert", []string{"upsert", "-d", day, "-t", newID, "--match-line", "別集計", "--text", "別集計"}, block(newID, "別集計") + gap + before, byDay},
+		{"upsert update", []string{"upsert", "-d", day, "-t", newID, "--match-line", "日次集計", "--text", "日次集計\n変更後"}, other + gap + block(target, "日次集計\n変更後"), byDay},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			api := setupCLI(t)
@@ -161,17 +167,18 @@ func TestEntryUpdateConcurrentMerge(t *testing.T) {
 			api.post["revision_number"] = 9
 			api.mergeBody = func(body string, original map[string]any) string {
 				api.post["revision_number"] = 10
-				api.post["body_md"] = a + changedB
+				api.post["body_md"] = remoteEdit(before)
 				want := map[string]any{"body_md": before, "number": float64(9), "user": "editor"}
-				// 基準の版が送られない場合は後勝ちになり、メモBの変更が消える。
-				if body == tc.prefix+b && reflect.DeepEqual(original, want) {
-					return tc.prefix + changedB
+				if !reflect.DeepEqual(original, want) {
+					t.Errorf("original_revision=%v, want %v", original, want)
+					return body
 				}
-				return body
+				return remoteEdit(body)
 			}
 			out, warning := invoke(t, 0, append(tc.args, "--json")...)
 			api.wantRequests(t, tc.requests...)
-			if api.post["body_md"] != tc.prefix+changedB || !strings.Contains(out, `"revision_number": 11`) || !strings.Contains(warning, "9 から 11") {
+			if api.lastWrite["body_md"] != tc.body || api.post["body_md"] != remoteEdit(tc.body) ||
+				!strings.Contains(out, `"revision_number": 11`) || !strings.Contains(warning, "9 から 11") {
 				t.Fatalf("out=%s warning=%s post=%v patch=%v", out, warning, api.post, api.lastWrite)
 			}
 		})

@@ -97,7 +97,7 @@ func TestInsertAfterMultipleCollisions(t *testing.T) {
 	rest := entryBlock("153000123457", "二つ目") + "\n\n" + entryBlock(entryID, "一つ目")
 	api.post = dailyPost(strings.ReplaceAll(top+"\n\n"+rest, "\n", "\r"), "記録")
 	out, _ := invoke(t, 0, "add", "--text=--help", "-t", entryID, "-d", day, "--json")
-	want := top + "\n\n" + entryBlock("153000123458", "--help") + "\n\n" + rest
+	want := strings.ReplaceAll(top+"\n\n"+entryBlock("153000123458", "--help")+"\n\n"+rest, "\n", "\r")
 	var got map[string]any
 	if err := json.Unmarshal([]byte(out), &got); err != nil || got["timestamp_id"] != "153000123458" || got["entry_url"] != testURL+"#153000123458" ||
 		api.post["body_md"] != want || !reflect.DeepEqual(api.post["tags"], []any{"記録", "月曜日"}) {
@@ -160,6 +160,37 @@ func TestFileAndFlagOverrides(t *testing.T) {
 	}
 }
 
+func TestDailyUpdateHandwrittenMarkdown(t *testing.T) {
+	const id = "130000000000"
+	const table = "表\nA|B\n---|---\n1|2"
+	for _, tc := range []struct{ name, suffix, retained string }{
+		{"no separator", "", ""},
+		{"final newline", "\n", ""},
+		{"blank line", "\n\n", "\n"},
+		{"separator", "\n\n---", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			api := setupCLI(t)
+			raw := strings.TrimSuffix(entryBlock(entryID, table), "\n\n---") + tc.suffix
+			api.post = dailyPost(raw, "月曜日")
+			invoke(t, 0, "add", "-d", day, "-t", id, "--text", "追加")
+			want := entryBlock(entryID, table+tc.retained) + "\n\n" + entryBlock(id, "追加")
+			if api.post["body_md"] != want {
+				t.Fatalf("body = %q, want %q", api.post["body_md"], want)
+			}
+		})
+	}
+	t.Run("mixed line endings", func(t *testing.T) {
+		api := setupCLI(t)
+		other := strings.ReplaceAll(entryBlock(entryID, "そのまま")+"\n\n", "\n", "\r\n")
+		api.post = dailyPost(other+entryBlock(id, table), "月曜日")
+		invoke(t, 0, "edit", "-d", day, "-t", id, "--text", "変更\n続き")
+		if want := other + entryBlock(id, "変更\n続き"); api.post["body_md"] != want {
+			t.Fatalf("body = %q, want %q", api.post["body_md"], want)
+		}
+	})
+}
+
 func TestEditExistingMarkdown(t *testing.T) {
 	api := setupCLI(t)
 	const keep = "昼のメモ\n- 詳細  "
@@ -171,7 +202,7 @@ func TestEditExistingMarkdown(t *testing.T) {
 	}
 	out, _ := invoke(t, 0, "edit", "--date", day, "--text-file", file, "--timestamp", entryID)
 	api.wantRequests(t, searchRequest, getRequest, updateRequest)
-	want := entryBlock(entryID, "変更後\n- 項目") + "\n\n" + earlier
+	want := strings.ReplaceAll(earlier+"\n\n---\n\n"+entryBlock(entryID, "変更後\n- 項目"), "\n", "\r\n")
 	if api.post["body_md"] != want || !reflect.DeepEqual(api.post["tags"], []string{"記録", "火曜日"}) {
 		t.Fatalf("post=%#v", api.post)
 	}

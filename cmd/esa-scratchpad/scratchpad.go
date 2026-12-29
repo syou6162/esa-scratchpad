@@ -234,16 +234,17 @@ func (cmd command) apply(ctx context.Context, cfg config, posts dailyPosts) (res
 	var message, success string
 	switch cmd.action {
 	case "add":
-		entries = append(entries, entry)
 		message, success = "エントリ追加", "エントリを投稿しました"
 	case "edit":
-		entries = entries.Update(entry)
 		message, success = "エントリ修正", "エントリを修正しました"
 	case "delete":
-		entries = entries.Delete(entry.TimestampID)
 		message, success = "エントリ削除", "エントリを削除しました"
 	}
-	updated, err := cmd.saveEntries(ctx, cfg, post, entries.Body(), cmd.changeMessage(message), posts.warn)
+	body, err := changeEntry(post.BodyMD, cmd.action, entry)
+	if err != nil {
+		return result{}, err
+	}
+	updated, err := cmd.saveEntries(ctx, cfg, post, body, cmd.changeMessage(message), posts.warn)
 	if err != nil {
 		return result{}, err
 	}
