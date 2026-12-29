@@ -2,7 +2,7 @@
 
 [esa.io](https://esa.io) のラクガキ帳（日報スクラッチパッド）を操作する CLI ツール。
 
-日付ごとの記事でメモを一覧表示・取得・追加・編集・削除できます。各メモのパーマリンクの取得や、記事のタイトル変更・タグ管理にも対応しています。
+日付ごとの記事でメモを一覧表示・取得・追加・編集・削除できます。各メモのパーマリンクの取得や、記事のタイトル変更・タグ管理・編集履歴の確認にも対応しています。
 
 ## インストール
 
@@ -23,7 +23,7 @@ esa-scratchpad --help
 
 | 変数名 | 必須 | 説明 |
 |--------|------|------|
-| `ESA_SCRATCHPAD_ACCESS_TOKEN` | Yes | esa.io API アクセストークン (`list`、`get`、`list-tags` はread権限、書き込みにはwrite権限も必要) |
+| `ESA_SCRATCHPAD_ACCESS_TOKEN` | Yes | esa.io API アクセストークン (記事や編集履歴の取得にはread権限、書き込みにはwrite権限も必要) |
 | `ESA_TEAM_NAME` | Yes | esa.io チーム名 |
 | `ESA_CATEGORY_PREFIX` | Yes | カテゴリプレフィックス（例: `日報/ラクガキ帳`） |
 | `ESA_POST_NAME` | No | 投稿名（デフォルト: `ラクガキ帳`） |
@@ -74,7 +74,8 @@ esa-scratchpad add --text "メモ" \
 ### edit — エントリを修正
 
 ```bash
-esa-scratchpad edit --timestamp 153000123456 --text "修正テキスト"
+esa-scratchpad edit --timestamp 153000123456 --text "開始は15時半" \
+  --change-reason "主催者から開始時刻の訂正が届いたため"
 ```
 
 ### delete — エントリを削除
@@ -88,6 +89,32 @@ esa-scratchpad delete --timestamp 153000123456
 ```bash
 esa-scratchpad rename --name "新しいタイトル"
 ```
+
+### 変更理由を残す
+
+`add`、`edit`、`delete`、`rename` では、`--change-reason` で変更の理由を指定できます。上の `edit` の例では、esaの編集履歴に `エントリ修正: 主催者から開始時刻の訂正が届いたため` と記録されます。メモの本文や記事のタイトルには入りません。
+
+理由を省略すると従来どおり操作名だけを記録します。空文字列はエラーです。エージェントが操作するときは、毎回理由を一文で添えてください。前後の空白も含めてそのまま保存されるため、認証情報は含めないでください。タグの変更メッセージは自動生成されます。
+
+### list-revisions / get-revision — 記事の編集履歴を確認
+
+```bash
+# 指定日の履歴を1ページ分取得
+esa-scratchpad list-revisions --date 2026-05-18 --page 1 --per-page 20 --json
+
+# 一覧で確認した記事番号とリビジョン番号で、その時点の内容を取得
+esa-scratchpad get-revision --post-number 12345 --revision-number 7 --json
+```
+
+どちらもesaのベータ版リビジョンAPIを使います。現在の記事が `<カテゴリプレフィックス>/YYYY/MM/DD` にあることを確認します。読み取り専用で、書き込みロックを取得せず、記事や状態ファイルを変更しません。過去の版に戻すコマンドはありません。
+
+- `list-revisions` の `revisions` は新しい順です。各項目は版番号 (`revision_number`)、更新時刻 (`updated_at`、JST)、更新者 (`updated_by`)、変更メッセージ (`revision_message`) を含み、本文は含みません。トップレベルの `revision_number` は最初に記事を取得した時点の最新版です。
+- `--page` と `--per-page` (1〜100件) は一覧専用です。記事番号と `--per-page` は変えず、JSONの `next_page` や `prev_page` の番号を `--page` に指定して移動します。`page`、`per_page`、`total_count` は値が分かる場合に表示します。
+- `get-revision` は `--revision-number` (`-r`) が必須です。取得する版は一覧にある番号から選びます。JSONの `revision_number` は指定した版を示し、一覧の各項目の情報に加えて、当時の `title`、`tags`、日別記事全体のMarkdown (`body`)、esaが返した差分 (`diff`、HTML) を確認できます。
+
+現在の記事とカテゴリが異なる版やカテゴリが不明な版は取得できません。一覧ではそのページで除外した件数を `omitted_count` に示します。`total_count` は除外前の総件数です。表示が0件でも `next_page` があれば続きがあります。
+
+差分には直前の版から削除された行も含まれます。差分がある場合は直前の版も取得し、同じカテゴリか確認します。初版、直前の版が見つからない場合、カテゴリが一致しない場合は、指定した版の本文を返し、`diff` を空文字列にして `diff_omitted: true` を付けます。
 
 ### 記事のタグを管理
 
@@ -112,7 +139,9 @@ esa-scratchpad remove-tag -p 12345 --tag 卓球 --json
 
 同じ記事に書き込むエージェントは、同じマシンの同じ状態ディレクトリを使うCLIに書き込みを集約してください。メモの追加・編集・削除でもタグを送信するため、これらの操作も同じロックで直列化します。
 
-[esaの記事更新API](https://docs.esa.io/posts/102) にはタグ配列全体を送ります。別端末やブラウザからの編集はロックの対象外で、同時にタグを変更すると片方が失われることがあります。タグ更新の前後でリビジョン番号が2以上進むと、CLIは成功を返しつつ標準エラー出力で警告します。警告が出たら再送せず、esaの編集履歴と現在のタグを確認してください。すべての競合を検出できるわけではありません。
+[esaの記事更新API](https://docs.esa.io/posts/102) にはタグ配列全体を送ります。別端末やブラウザからの編集はロックの対象外で、同時にタグを変更すると片方が失われることがあります。タグ更新の前後でリビジョン番号が2以上進むと、CLIは成功を返しつつ標準エラー出力で警告します。すべての競合を検出できるわけではありません。
+
+警告が出たら再送せず、同じ記事番号で `list-revisions` を実行してください。更新前後の版を `get-revision` で取得し、それぞれの `tags` と `list-tags` の現在のタグを見比べます。
 
 ### 共通オプション
 
@@ -121,7 +150,7 @@ esa-scratchpad remove-tag -p 12345 --tag 卓球 --json
 | フラグ | 短縮 | 説明 | デフォルト |
 |--------|------|------|-----------|
 | `--date` | `-d` | 対象日付（YYYY-MM-DD） | 今日（JST） |
-| `--post-number` | `-p` | `list`、`get`、`list-tags`、`add-tag`、`remove-tag` で日付の代わりに指定する記事番号 | なし |
+| `--post-number` | `-p` | `list`、`get`、`list-revisions`、`get-revision`、`list-tags`、`add-tag`、`remove-tag` で日付の代わりに指定する記事番号 | なし |
 | `--category-prefix` | `-c` | カテゴリプレフィックス | 環境変数 `ESA_CATEGORY_PREFIX` |
 | `--json` | | JSON 形式で出力 | false |
 

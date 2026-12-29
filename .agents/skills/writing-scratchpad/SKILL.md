@@ -1,6 +1,6 @@
 ---
 name: writing-scratchpad
-description: esa.ioのラクガキ帳でメモの一覧表示・取得・投稿・編集・削除、パーマリンクの取得、記事のタイトル変更・タグ管理を行うためのesa-scratchpad CLIの使い方とフォーマット制約・品質ガイドライン。
+description: esa.ioのラクガキ帳でメモの一覧表示・取得・投稿・編集・削除、パーマリンクの取得、記事のタイトル変更・タグ管理・編集履歴の確認を行うためのesa-scratchpad CLIの使い方とフォーマット制約・品質ガイドライン。
 ---
 
 ## 前提
@@ -13,7 +13,7 @@ description: esa.ioのラクガキ帳でメモの一覧表示・取得・投稿�
 
 | 変数名 | 必須 | 説明 |
 |--------|------|------|
-| ESA_SCRATCHPAD_ACCESS_TOKEN | Yes | esa.io API アクセストークン (`list`、`get`、`list-tags` はread権限、書き込みにはwrite権限も必要) |
+| ESA_SCRATCHPAD_ACCESS_TOKEN | Yes | esa.io API アクセストークン (記事や編集履歴の取得にはread権限、書き込みにはwrite権限も必要) |
 | ESA_TEAM_NAME | Yes | esa.io チーム名 |
 | ESA_CATEGORY_PREFIX | Yes | カテゴリプレフィックス(例: devin.ai/ラクガキ帳) |
 | ESA_SCRATCHPAD_ALLOWED_TAGS | No | 追加・削除を許可するタグのJSON配列。未設定または `[]` なら変更不可 |
@@ -42,30 +42,48 @@ description: esa.ioのラクガキ帳でメモの一覧表示・取得・投稿�
 
 ## CLIコマンド
 
+`add`、`edit`、`delete`、`rename` には毎回 `--change-reason` を付け、依頼に基づいて変更が必要な理由を一文で書く。理由はそのままesaの編集履歴に残るため、認証情報を含めない。タグ操作には指定しない。
+
 ```bash
 # 一覧の first_line から候補を選び、同じ日の timestamp_id で本文を確認
 esa-scratchpad list --date 2026-05-18 --json
 esa-scratchpad get --date 2026-05-18 --timestamp 185700000000 --json
 
 # 書き込み
-esa-scratchpad add --text "メモ内容" --json
+esa-scratchpad add --text "メモ内容" --change-reason "打ち合わせの決定事項を残すため" --json
 
 # 日付とタイムスタンプを指定して書き込み
-esa-scratchpad add --text "メモ内容" --date 2026-05-18 --timestamp 185700000000 --json
+esa-scratchpad add --text "メモ内容" --date 2026-05-18 --timestamp 185700000000 \
+  --change-reason "当日記録し忘れた調査結果を補うため" --json
 
 # 編集・削除は確認した日付とIDを day と timestamp_id に設定し、依頼された操作だけを実行
-esa-scratchpad edit --date "$day" --timestamp "$timestamp_id" --text "修正内容" --json
+esa-scratchpad edit --date "$day" --timestamp "$timestamp_id" --text "修正内容" \
+  --change-reason "主催者から開始時刻の訂正が届いたため" --json
 
 # 削除
-esa-scratchpad delete --date "$day" --timestamp "$timestamp_id" --json
+esa-scratchpad delete --date "$day" --timestamp "$timestamp_id" --change-reason "同じメモを二重に投稿したため" --json
 
 # タイトル変更
-esa-scratchpad rename --name "新しいタイトル" --json
+esa-scratchpad rename --name "新しいタイトル" --change-reason "日報の主題が一覧で分かるようにするため" --json
 ```
 
 - `list` の `entries` は新しい順。`display_time` は分単位なので、対象の特定には12桁の `timestamp_id` を先頭の0も含めて使う。`get` の `text` は時刻アンカーを除いたMarkdown本文で、画像も含む
 - 日付を省略するとJSTの今日が対象。日付での読み取りは保存済みの記事番号を優先し、番号がなければ検索する。`list` と `get` は書き込みロックを取得せず、状態ファイルを変更しない
 - `entries: []` はメモがない記事、`text: ""` は本文が空のメモを示す。記事やIDが見つからない場合はエラーになる。対象を確認できないまま編集・削除しない
+
+## 記事の編集履歴の調査
+
+```bash
+# 調べたい日の記事を確認。記事番号が分かる場合は --date の代わりに -p を使う
+esa-scratchpad list-revisions --date 2026-05-18 --per-page 20 --json
+
+# 一覧の post_number と revisions 内の revision_number に置き換える
+esa-scratchpad get-revision -p 12345 -r 7 --json
+```
+
+- `list-revisions` の `revisions` は新しい順。更新時刻 (`updated_at`、JST)、更新者 (`updated_by`)、変更メッセージ (`revision_message`) で候補を絞り、記事番号と `--per-page` を固定して必要なら `next_page` を `--page` に渡す。トップレベルの `revision_number` は最初に取得した記事の最新版なので、過去の版番号は計算せず一覧から選ぶ
+- `get-revision` の `revision_number` は指定した版を示す。当時の `title`、`tags`、日別記事全体の `body`、esaが返した `diff` を確認できる。どちらも読み取り専用で、過去の版に戻すコマンドはない
+- 同じ日付の同じカテゴリに属する版だけを取得できる。`omitted_count` はそのページから除外された件数。`diff_omitted: true` は直前の版が同じカテゴリであることを確認できず差分を省略した印なので、変更がなかったと判断しない
 
 ## 記事のタグ管理
 
@@ -82,7 +100,7 @@ esa-scratchpad add-tag -p 12345 --tag 卓球 --json
 esa-scratchpad remove-tag -p 12345 --tag 卓球 --json
 ```
 
-タグの変更もメモの書き込みと同じマシン・状態ディレクトリのCLIで実行する。別端末やブラウザでの同時編集ではタグが失われることがある。成功時も標準エラー出力を確認し、リビジョン番号が飛んだ警告が出たら自動再送せず、編集履歴と現在のタグを確認する。
+タグの変更もメモの書き込みと同じマシン・状態ディレクトリのCLIで実行する。別端末やブラウザでの同時編集ではタグが失われることがある。成功時も標準エラー出力を確認し、リビジョン番号が飛んだ警告が出たら自動再送しない。同じ記事番号で `list-revisions` を使って更新前後の版を特定し、`get-revision` で各版の `tags` を取得して `list-tags` の現在のタグと比較する。
 
 結果の `tags` と `changed` を確認する。既に付いているタグの追加は `changed: false` で成功する。付いていないタグの削除や存在しない記事への変更はエラーになる。
 
@@ -101,5 +119,5 @@ esa-scratchpad remove-tag -p 12345 --tag 卓球 --json
 esa-scratchpad get --post-number 12345 --timestamp 185700000000 --json
 ```
 
-- `--post-number` (`-p`) は `list`、`get`、`list-tags`、`add-tag`、`remove-tag` で使える。`--date` とは併用しない。検索を経由しないので投稿直後も確認できる。カテゴリは `<カテゴリプレフィックス>/YYYY/MM/DD` に限られるため、投稿時に `--category-prefix` を変更した場合は同じ値を指定する
+- `--post-number` (`-p`) は `list`、`get`、`list-revisions`、`get-revision`、`list-tags`、`add-tag`、`remove-tag` で使える。`--date` とは併用しない。検索を経由しないので投稿直後も確認できる。現在の記事のカテゴリは `<カテゴリプレフィックス>/YYYY/MM/DD` に限られるため、投稿時に `--category-prefix` を変更した場合は同じ値を指定する
 - 成功時の `revision_number` は記事全体のリビジョン番号。ユーザーには `add`、`edit`、`get` の `entry_url` または `list` の対象メモの `entry_url` をパーマリンクとして報告する。`delete` と `rename` には `entry_url` がないため、記事へのリンクは `post_url` を使う

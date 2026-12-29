@@ -21,17 +21,20 @@ type result struct {
 	message     string
 	entries     []entrySummary
 	text        string
+	history     *revisionPage
+	revision    *revisionDetail
 }
 
 type command struct {
-	tag        esa.Tag
-	action     string
-	date       time.Time
-	postNumber int
-	timestamp  scratchpad.TimestampID
-	text       string
-	name       string
-	images     []string
+	tag          esa.Tag
+	action       string
+	date         time.Time
+	postNumber   int
+	timestamp    scratchpad.TimestampID
+	text         string
+	name         string
+	images       []string
+	changeReason string
 }
 
 func (o options) execute(ctx context.Context, now time.Time, stderr io.Writer) (result, error) {
@@ -50,7 +53,10 @@ func (o options) execute(ctx context.Context, now time.Time, stderr io.Writer) (
 		cfg.prefix = o.prefix
 	}
 
-	cmd := command{action: o.action, date: now, name: o.name}
+	if o.flags.Changed("change-reason") && o.changeReason == "" {
+		return result{}, errors.New("変更理由は空にできません")
+	}
+	cmd := command{action: o.action, date: now, name: o.name, changeReason: o.changeReason}
 	switch o.action {
 	case "add", "edit":
 		cmd.text, err = o.readText()
@@ -78,7 +84,7 @@ func (o options) execute(ctx context.Context, now time.Time, stderr io.Writer) (
 		}
 	}
 	if o.flags.Changed("post-number") {
-		cmd.postNumber, err = parsePostNumber(o.postNumber)
+		cmd.postNumber, err = parsePositiveInt(o.postNumber, "記事番号")
 		if err != nil {
 			return result{}, err
 		}
@@ -86,6 +92,8 @@ func (o options) execute(ctx context.Context, now time.Time, stderr io.Writer) (
 	switch cmd.action {
 	case "list", "get", "list-tags":
 		return cmd.read(ctx, cfg)
+	case "list-revisions", "get-revision":
+		return o.readRevisions(ctx, cfg, cmd)
 	}
 	// 本文中のアンカーが次のメモと区別できない場合は、保存後に読めなくなる。
 	if cmd.text != "" {
@@ -147,6 +155,13 @@ func parseEntries(post *esa.Post) (scratchpad.Entries, error) {
 	return entries, nil
 }
 
+func (cmd command) changeMessage(operation string) string {
+	if cmd.changeReason == "" {
+		return operation
+	}
+	return operation + ": " + cmd.changeReason
+}
+
 func (cmd command) apply(ctx context.Context, cfg config, posts dailyPosts) (result, error) {
 	category := cmd.category(cfg.prefix)
 	post, err := posts.lookup(ctx, category)
@@ -161,7 +176,7 @@ func (cmd command) apply(ctx context.Context, cfg config, posts dailyPosts) (res
 	}
 	if cmd.action == "rename" {
 		renamed, err := cfg.client.UpdatePostName(ctx, esa.UpdatePostNameInput{
-			PostNumber: post.Number, Name: cmd.name, Message: "タイトル変更",
+			PostNumber: post.Number, Name: cmd.name, Message: cmd.changeMessage("タイトル変更"),
 		})
 		if err != nil {
 			return result{}, apiError("更新", err)
@@ -189,7 +204,7 @@ func (cmd command) apply(ctx context.Context, cfg config, posts dailyPosts) (res
 	if post == nil {
 		created, err := posts.create(ctx, esa.CreatePostInput{
 			Name: cfg.postName, Category: category, BodyMD: scratchpad.Entries{entry}.Body(),
-			Tags: withWeekday(nil, cmd.date), Message: "新規作成",
+			Tags: withWeekday(nil, cmd.date), Message: cmd.changeMessage("新規作成"),
 		})
 		if err != nil {
 			return result{}, err
@@ -210,7 +225,7 @@ func (cmd command) apply(ctx context.Context, cfg config, posts dailyPosts) (res
 	}
 	updated, err := cfg.client.UpdatePost(ctx, esa.UpdatePostInput{
 		PostNumber: post.Number, BodyMD: entries.Body(),
-		Tags: withWeekday(post.Tags, cmd.date), Message: message,
+		Tags: withWeekday(post.Tags, cmd.date), Message: cmd.changeMessage(message),
 	})
 	if err != nil {
 		return result{}, apiError("更新", err)
