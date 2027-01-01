@@ -41,7 +41,7 @@ func TestEntrySequenceProperty(t *testing.T) {
 		hour := rapid.IntRange(0, 23).Draw(t, "hour")
 		id := func(slot int) string { return fmt.Sprintf("%02d3059%06d", hour, slot) }
 		count := rapid.IntRange(2, 12).Draw(t, "operations")
-		for step := 0; step < count; step++ {
+		for step := range count {
 			action := "add"
 			if step > 0 {
 				action = rapid.SampledFrom([]string{"add", "edit", "delete", "rename"}).Draw(t, "command")
