@@ -6,7 +6,7 @@
 
 ## インストール
 
-Go 1.26 以上で `main` のCLIをインストールします。
+Go 1.27.5 以上で `main` のCLIをインストールします。
 
 ```bash
 go install github.com/syou6162/esa-scratchpad/cmd/esa-scratchpad@main
