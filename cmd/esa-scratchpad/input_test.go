@@ -49,8 +49,8 @@ func checkValidation(t *testing.T, validate func(string) error, cases []validati
 				}
 				return
 			}
-			var ve *scratchpad.ValidationError
-			if !errors.As(err, &ve) || len(ve.Issues) != len(tc.issues) {
+			ve, ok := errors.AsType[*scratchpad.ValidationError](err)
+			if !ok || len(ve.Issues) != len(tc.issues) {
 				t.Fatalf("validate(%q) = %v, want issues %q", tc.input, err, tc.issues)
 			}
 			for _, issue := range tc.issues {

@@ -242,19 +242,18 @@ func takesValue(fs *pflag.FlagSet, arg string) bool {
 }
 
 func (o options) printError(w io.Writer, err error) {
-	var validation *scratchpad.ValidationError
 	if o.json {
 		data := map[string]any{"success": false, "action": o.action, "error": err.Error()}
 		if errors.Is(err, errLockTimeout) {
 			data["error"] = "lock_timeout"
 			data["message"] = errLockTimeout.Error()
 			data["retryable"] = true
-		} else if errors.As(err, &validation) {
+		} else if validation, ok := errors.AsType[*scratchpad.ValidationError](err); ok {
 			data["error"] = "バリデーションエラー"
 			data["issues"] = validation.Issues
 		}
 		writeJSON(w, w, data)
-	} else if errors.As(err, &validation) {
+	} else if validation, ok := errors.AsType[*scratchpad.ValidationError](err); ok {
 		for _, issue := range validation.Issues {
 			fmt.Fprintln(w, "Validation:", issue)
 		}
