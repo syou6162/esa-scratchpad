@@ -1,7 +1,7 @@
 github.com/spf13/pflag v1.1.0 h1:6W6MbVUrnMb8PEhjkqwsVLY7ryuzRfFHF4mQd7L94ag=
 github.com/spf13/pflag v1.1.0/go.mod h1:McXfInJRrz4CZXVZOBLb0bTZqETkiAhM9Iw0y3An2Bg=
-github.com/syou6162/esa-go v0.0.0-20261229042958-4fe593c9dd59 h1:8zzosfty+uVwjcH3XsTjzvF1RVTzgeq/MNAstditI5Y=
-github.com/syou6162/esa-go v0.0.0-20261229042958-4fe593c9dd59/go.mod h1:7UjkeaEz8q9y7TkKY+6cuId8cYGNU5gikSX7XRZkFNI=
+github.com/syou6162/esa-go v0.0.0-20270101082348-718e499c0cae h1:SPoPH9EiEbuPEVSO1uo7m2She/xdsr3Wacbv2gtEnio=
+github.com/syou6162/esa-go v0.0.0-20270101082348-718e499c0cae/go.mod h1:7UjkeaEz8q9y7TkKY+6cuId8cYGNU5gikSX7XRZkFNI=
 golang.org/x/sys v0.51.0 h1:GiQbI5SIsPK6ijvHbEJTccHfVpu1NeUOzk2I0ojkU/s=
 golang.org/x/sys v0.51.0/go.mod h1:hNLxWAXmnKAxqDtdwIYC4bM9oQPEecfsnNMuSxOs3og=
 pgregory.net/rapid v1.3.0 h1:vBvO0VSqti75J1jjYqpgPNBLKMd1+gxa9fYo7vk/Exc=
