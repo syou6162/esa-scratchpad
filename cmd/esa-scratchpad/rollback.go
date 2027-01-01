@@ -94,11 +94,13 @@ func (cmd command) restore(ctx context.Context, cfg config, warn io.Writer) (res
 		return result{}, errors.New("確認中に記事が変更されたため復元を中止しました。編集履歴を確認し直してください")
 	}
 
-	message := cmd.changeMessage(fmt.Sprintf("リビジョン %d に復元", plan.target))
 	// WIPを省略するとesaは復元先の状態を引き継ぐ。現在の下書き・公開状態を維持する。
 	var status writeStatus
 	restored, err := cfg.client.RollbackRevision(context.WithValue(ctx, writeStatusKey{}, &status), esa.RollbackRevisionInput{
-		PostNumber: post.Number, RevisionNumber: plan.target, Message: &message, WIP: &current.WIP,
+		PostNumber:     post.Number,
+		RevisionNumber: plan.target,
+		Message:        new(cmd.changeMessage(fmt.Sprintf("リビジョン %d に復元", plan.target))),
+		WIP:            &current.WIP,
 	})
 	if err != nil || restored.RevisionNumber <= plan.expected || (restored.Category != "" && restored.Category != post.Category) {
 		// POST後は応答が壊れていても復元済みの可能性がある。応答本文や変更理由は出力しない。
